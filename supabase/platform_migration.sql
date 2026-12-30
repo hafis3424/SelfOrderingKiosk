@@ -51,8 +51,8 @@ create or replace view public.public_branches as
     slug,
     address,
     is_active,
-    last_heartbeat_at,
-    created_at
+    created_at,
+    last_heartbeat_at
   from public.branches;
 
 grant select on public.public_branches to anon, authenticated;
