@@ -6,12 +6,15 @@ import type {
   PlatformKioskStatus,
   SubscriptionPlan,
   SubscriptionStatus,
+  TrashedBranchRecord,
 } from '../types/database';
 import { generateUuid } from '../utils/format';
 
 export interface PlatformSnapshot {
   brands: PlatformBrandMetrics[];
   kiosks: PlatformKioskStatus[];
+  trashedBrands: Brand[];
+  trashedBranches: TrashedBranchRecord[];
   mode: 'supabase' | 'demo';
   migrationMissing?: boolean;
 }
@@ -159,7 +162,13 @@ function buildDemoPlatformSnapshot(): PlatformSnapshot {
     },
   ];
 
-  return { brands: demoBrands, kiosks: demoKiosks, mode: 'demo' };
+  return {
+    brands: demoBrands,
+    kiosks: demoKiosks,
+    trashedBrands: [],
+    trashedBranches: [],
+    mode: 'demo',
+  };
 }
 
 export async function loadPlatformSnapshot(isPlatformAdmin: boolean): Promise<PlatformSnapshot> {
@@ -179,6 +188,8 @@ export async function loadPlatformSnapshot(isPlatformAdmin: boolean): Promise<Pl
     const payload = data as {
       brands?: PlatformBrandMetrics[];
       kiosks?: PlatformKioskStatus[];
+      trashed_brands?: Brand[];
+      trashed_branches?: TrashedBranchRecord[];
     };
 
     return {
@@ -191,6 +202,8 @@ export async function loadPlatformSnapshot(isPlatformAdmin: boolean): Promise<Pl
         },
       })),
       kiosks: payload.kiosks ?? [],
+      trashedBrands: payload.trashed_brands ?? [],
+      trashedBranches: payload.trashed_branches ?? [],
       mode: 'supabase',
     };
   } catch (err) {
@@ -252,6 +265,45 @@ export async function createTenantBrandRemote(input: CreateTenantInput): Promise
   }
 
   return brandData as Brand;
+}
+
+export async function softDeleteBrandRemote(brandId: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase not configured');
+  const { error } = await supabase
+    .from('brands')
+    .update({ deleted_at: new Date().toISOString(), subscription_status: 'suspended' })
+    .eq('id', brandId);
+  if (error) {
+    if (error.message.includes('deleted_at')) {
+      throw new Error('Run supabase/trash_bin_migration.sql once in Supabase SQL Editor first.');
+    }
+    throw new Error(error.message);
+  }
+}
+
+export async function restoreBrandRemote(brandId: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase not configured');
+  const { error } = await supabase
+    .from('brands')
+    .update({ deleted_at: null, subscription_status: 'active' })
+    .eq('id', brandId);
+  if (error) throw new Error(error.message);
+}
+
+export async function permanentlyDeleteBrandRemote(brandId: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase not configured');
+  const { error } = await supabase.from('brands').delete().eq('id', brandId);
+  if (error) throw new Error(error.message);
+}
+
+export async function cleanupExpiredTrashRemote(): Promise<{
+  brands_purged: number;
+  branches_purged: number;
+}> {
+  if (!supabase) throw new Error('Supabase not configured');
+  const { data, error } = await supabase.rpc('cleanup_expired_trash');
+  if (error) throw new Error(error.message);
+  return data as { brands_purged: number; branches_purged: number };
 }
 
 export async function updateBrandSubscriptionRemote(params: {

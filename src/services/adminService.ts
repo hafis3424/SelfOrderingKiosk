@@ -29,6 +29,7 @@ export interface AdminDataSnapshot {
   brand: Brand;
   allBrands: Brand[];
   branches: AdminBranchRecord[];
+  trashedBranches: AdminBranchRecord[];
   categories: Category[];
   menuItems: MenuItem[];
   branchStatuses: BranchItemStatus[];
@@ -90,6 +91,7 @@ export async function loadAdminData(
         upi_id: `demo-${b.slug}@upi`,
         kiosk_pin: '1234',
       })),
+      trashedBranches: [],
       categories: DEMO_CATEGORIES,
       menuItems: DEMO_MENU_ITEMS,
       branchStatuses: DEMO_BRANCH_ITEM_STATUS,
@@ -119,6 +121,7 @@ export async function loadAdminData(
       brand: DEMO_BRAND,
       allBrands,
       branches: [],
+      trashedBranches: [],
       categories: [],
       menuItems: [],
       branchStatuses: [],
@@ -176,10 +179,15 @@ export async function loadAdminData(
 
   const resolvedBrand = (brandRes.data as Brand) ?? DEMO_BRAND;
 
+  const allBrandBranches = (branchesRes.data ?? []) as AdminBranchRecord[];
+  const activeBranches = allBrandBranches.filter((b) => !b.deleted_at);
+  const trashedBranches = allBrandBranches.filter((b) => Boolean(b.deleted_at));
+
   return {
     brand: resolvedBrand,
     allBrands: allBrands.length > 0 ? allBrands : [resolvedBrand],
-    branches: (branchesRes.data ?? []) as AdminBranchRecord[],
+    branches: activeBranches,
+    trashedBranches,
     categories: (catsRes.data ?? []) as Category[],
     menuItems: (itemsRes.data ?? []).map((i) => ({
       ...(i as MenuItem),
@@ -321,6 +329,31 @@ export async function saveBrandRemote(
     .single();
   if (error) throw new Error(error.message);
   return data as Brand;
+}
+
+export async function softDeleteBranchRemote(branchId: string): Promise<string> {
+  if (!supabase) throw new Error('Supabase not configured');
+  const deletedAt = new Date().toISOString();
+  const { error } = await supabase
+    .from('branches')
+    .update({ deleted_at: deletedAt, is_active: false })
+    .eq('id', branchId);
+  if (error) {
+    if (error.message.includes('deleted_at')) {
+      throw new Error('Run supabase/trash_bin_migration.sql once in Supabase SQL Editor first.');
+    }
+    throw new Error(error.message);
+  }
+  return deletedAt;
+}
+
+export async function restoreBranchRemote(branchId: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase not configured');
+  const { error } = await supabase
+    .from('branches')
+    .update({ deleted_at: null, is_active: true })
+    .eq('id', branchId);
+  if (error) throw new Error(error.message);
 }
 
 export async function deleteBranchRemote(branchId: string): Promise<void> {

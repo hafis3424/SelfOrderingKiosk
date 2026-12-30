@@ -14,6 +14,7 @@ import {
   LogOut,
   MapPin,
   Plus,
+  RotateCcw,
   ShieldCheck,
   Store,
   ToggleLeft,
@@ -32,10 +33,12 @@ import {
   getCurrentAuthAndProfile,
   loadAdminData,
   loadBrandStaffProfiles,
+  restoreBranchRemote,
   saveBranchRemote,
   saveBrandRemote,
   saveCategoryRemote,
   saveMenuItemRemote,
+  softDeleteBranchRemote,
   toggleBranchItemStock,
   uploadMenuImage,
   type AdminBranchRecord,
@@ -402,7 +405,58 @@ export function AdminPage() {
     if (!data) return;
     if (
       !window.confirm(
-        `Delete branch "${branch.name}"? Orders belonging to this branch will also be removed.`
+        `Move branch "${branch.name}" to the 30-day Recycle Bin?\nIts kiosk will pause immediately and you can restore it anytime within 30 days.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const deletedAt =
+        data.mode === 'supabase'
+          ? await softDeleteBranchRemote(branch.id)
+          : new Date().toISOString();
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              branches: prev.branches.filter((b) => b.id !== branch.id),
+              trashedBranches: [
+                { ...branch, deleted_at: deletedAt, is_active: false },
+                ...prev.trashedBranches,
+              ],
+            }
+          : prev
+      );
+      showToast(`"${branch.name}" moved to 30-day Recycle Bin`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to move branch to bin');
+    }
+  };
+
+  const handleRestoreBranch = async (branch: AdminBranchRecord) => {
+    if (!data) return;
+    try {
+      if (data.mode === 'supabase') await restoreBranchRemote(branch.id);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              trashedBranches: prev.trashedBranches.filter((b) => b.id !== branch.id),
+              branches: [...prev.branches, { ...branch, deleted_at: null, is_active: true }],
+            }
+          : prev
+      );
+      showToast(`Restored branch "${branch.name}"`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to restore branch');
+    }
+  };
+
+  const handlePermanentDeleteBranch = async (branch: AdminBranchRecord) => {
+    if (!data) return;
+    if (
+      !window.confirm(
+        `PERMANENTLY delete "${branch.name}" and ALL its orders? This cannot be undone.`
       )
     ) {
       return;
@@ -411,12 +465,15 @@ export function AdminPage() {
       if (data.mode === 'supabase') await deleteBranchRemote(branch.id);
       setData((prev) =>
         prev
-          ? { ...prev, branches: prev.branches.filter((b) => b.id !== branch.id) }
+          ? {
+              ...prev,
+              trashedBranches: prev.trashedBranches.filter((b) => b.id !== branch.id),
+            }
           : prev
       );
-      showToast(`Deleted branch "${branch.name}"`);
+      showToast(`Permanently deleted "${branch.name}"`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to delete branch');
+      showToast(err instanceof Error ? err.message : 'Failed to permanently delete branch');
     }
   };
 
@@ -1176,6 +1233,57 @@ export function AdminPage() {
                 </div>
               ))}
             </div>
+
+            {/* 30-Day Branch Recycle Bin */}
+            {data.trashedBranches.length > 0 && (
+              <section className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
+                <h3 className="text-sm font-extrabold text-amber-900">
+                  Branch Recycle Bin (30-Day Safety Window)
+                </h3>
+                <p className="text-xs text-amber-800/80">
+                  Restore any accidentally deleted branch or delete it permanently now.
+                </p>
+                <div className="mt-3 space-y-2">
+                  {data.trashedBranches.map((tb) => {
+                    const daysLeft = tb.deleted_at
+                      ? Math.max(
+                          0,
+                          Math.ceil(30 - (Date.now() - new Date(tb.deleted_at).getTime()) / 86_400_000)
+                        )
+                      : 30;
+                    return (
+                      <div
+                        key={tb.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-4 py-3 ring-1 ring-amber-200"
+                      >
+                        <div>
+                          <div className="text-sm font-bold text-slate-900">{tb.name}</div>
+                          <div className="text-xs text-amber-700">{daysLeft} days left</div>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleRestoreBranch(tb)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            Restore
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handlePermanentDeleteBranch(tb)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete Forever
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
           </div>
         )}
         {/* TAB 5: BRAND & STAFF SETTINGS (super_admin) */}

@@ -12,19 +12,29 @@ import {
   LogOut,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Store,
+  Trash2,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { getCurrentAuthAndProfile } from '../services/adminService';
+import {
+  deleteBranchRemote,
+  getCurrentAuthAndProfile,
+  restoreBranchRemote,
+} from '../services/adminService';
 import {
   MONTHLY_INFRA_COST_INR,
   SUBSCRIPTION_PLANS,
+  cleanupExpiredTrashRemote,
   createTenantBrandRemote,
   loadPlatformSnapshot,
+  permanentlyDeleteBrandRemote,
+  restoreBrandRemote,
+  softDeleteBrandRemote,
   updateBrandSubscriptionRemote,
   type CreateTenantInput,
   type PlatformSnapshot,
@@ -38,7 +48,12 @@ import type {
 } from '../types/database';
 import { formatCurrency } from '../utils/format';
 
-type PlatformTab = 'brands' | 'uptime' | 'pricing';
+type PlatformTab = 'brands' | 'uptime' | 'pricing' | 'bin';
+
+function daysRemainingInBin(deletedAt: string): number {
+  const elapsedDays = (Date.now() - new Date(deletedAt).getTime()) / 86_400_000;
+  return Math.max(0, Math.ceil(30 - elapsedDays));
+}
 
 function getUptimeState(lastHeartbeat: string | null | undefined): {
   label: string;
@@ -259,6 +274,106 @@ export function PlatformPage() {
     }
   };
 
+  const handleTrashBrand = async (brand: Brand) => {
+    if (
+      !window.confirm(
+        `Move "${brand.name}" to the 30-day Recycle Bin?\nIts kiosks will pause immediately, and all data stays recoverable for 30 days.`
+      )
+    ) {
+      return;
+    }
+    try {
+      if (snapshot?.mode === 'supabase') {
+        await softDeleteBrandRemote(brand.id);
+        await refresh();
+      } else {
+        setSnapshot((prev) =>
+          prev
+            ? {
+                ...prev,
+                brands: prev.brands.filter((e) => e.brand.id !== brand.id),
+                trashedBrands: [
+                  { ...brand, deleted_at: new Date().toISOString() },
+                  ...prev.trashedBrands,
+                ],
+              }
+            : prev
+        );
+      }
+      showToast(`"${brand.name}" moved to 30-day Recycle Bin`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to trash brand');
+    }
+  };
+
+  const handleRestoreBrand = async (brand: Brand) => {
+    try {
+      if (snapshot?.mode === 'supabase') {
+        await restoreBrandRemote(brand.id);
+        await refresh();
+      } else {
+        setSnapshot((prev) =>
+          prev
+            ? {
+                ...prev,
+                trashedBrands: prev.trashedBrands.filter((b) => b.id !== brand.id),
+              }
+            : prev
+        );
+      }
+      showToast(`Restored "${brand.name}"`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to restore brand');
+    }
+  };
+
+  const handlePermanentDeleteBrand = async (brand: Brand) => {
+    if (
+      !window.confirm(
+        `PERMANENTLY delete "${brand.name}" and ALL its branches, menu, and orders? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    try {
+      if (snapshot?.mode === 'supabase') {
+        await permanentlyDeleteBrandRemote(brand.id);
+        await refresh();
+      } else {
+        setSnapshot((prev) =>
+          prev
+            ? {
+                ...prev,
+                trashedBrands: prev.trashedBrands.filter((b) => b.id !== brand.id),
+              }
+            : prev
+        );
+      }
+      showToast(`Permanently deleted "${brand.name}"`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to permanently delete brand');
+    }
+  };
+
+  const handlePurgeExpired = async () => {
+    if (!window.confirm('Permanently delete all brands & branches older than 30 days in Recycle Bin?')) {
+      return;
+    }
+    try {
+      if (snapshot?.mode === 'supabase') {
+        const res = await cleanupExpiredTrashRemote();
+        showToast(
+          `Purged ${res.brands_purged} brand(s) & ${res.branches_purged} branch(es)`
+        );
+        await refresh();
+      } else {
+        showToast('No expired items in demo mode');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Purge failed');
+    }
+  };
+
   if (isLoading || !snapshot || !kpis) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-slate-950 text-white">
@@ -343,6 +458,14 @@ export function PlatformPage() {
             { id: 'brands' as const, label: 'Brands & Billing', icon: Building2 },
             { id: 'uptime' as const, label: 'Kiosk Uptime', icon: Activity },
             { id: 'pricing' as const, label: 'Pricing & Infra', icon: CreditCard },
+            {
+              id: 'bin' as const,
+              label:
+                snapshot.trashedBrands.length + snapshot.trashedBranches.length > 0
+                  ? `Recycle Bin (${snapshot.trashedBrands.length + snapshot.trashedBranches.length})`
+                  : 'Recycle Bin',
+              icon: Trash2,
+            },
           ].map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -540,6 +663,15 @@ export function PlatformPage() {
                               <Edit3 className="h-3.5 w-3.5" />
                               Plan
                             </button>
+                            <button
+                              type="button"
+                              title="Move to 30-day Recycle Bin"
+                              aria-label={`Move ${b.name} to Recycle Bin`}
+                              onClick={() => void handleTrashBrand(b)}
+                              className="inline-flex items-center rounded-lg bg-slate-800 p-1.5 text-slate-400 hover:bg-rose-900/60 hover:text-rose-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -630,6 +762,134 @@ export function PlatformPage() {
               </div>
             ))}
           </div>
+        )}
+        {/* TAB 4: 30-DAY RECYCLE BIN */}
+        {tab === 'bin' && (
+          <section className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold">30-Day Recycle Bin</h2>
+                <p className="text-xs text-slate-400">
+                  Deleted brands and branches stay safely paused for 30 days. Restore anytime, or
+                  delete permanently right now.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handlePurgeExpired()}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-500/20 px-3.5 text-xs font-bold text-rose-300 hover:bg-rose-500/30"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Purge Expired (30d+)
+              </button>
+            </div>
+
+            {snapshot.trashedBrands.length === 0 && snapshot.trashedBranches.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-800 py-10 text-center text-sm text-slate-500">
+                Recycle Bin is empty.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {snapshot.trashedBrands.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Trashed Brands
+                    </h3>
+                    {snapshot.trashedBrands.map((tb) => {
+                      const daysLeft = tb.deleted_at ? daysRemainingInBin(tb.deleted_at) : 30;
+                      return (
+                        <div
+                          key={tb.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950 px-4 py-3"
+                        >
+                          <div>
+                            <div className="font-bold text-white">{tb.name}</div>
+                            <div className="text-xs text-amber-300">
+                              {daysLeft} days left before permanent purge
+                            </div>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleRestoreBrand(tb)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              Restore
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handlePermanentDeleteBrand(tb)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-rose-600/20 px-3 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-600/40"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Delete Forever
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {snapshot.trashedBranches.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Trashed Branches
+                    </h3>
+                    {snapshot.trashedBranches.map((br) => {
+                      const daysLeft = daysRemainingInBin(br.deleted_at);
+                      return (
+                        <div
+                          key={br.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950 px-4 py-3"
+                        >
+                          <div>
+                            <div className="font-bold text-white">
+                              {br.name}{' '}
+                              <span className="text-xs font-normal text-slate-400">
+                                ({br.brand_name})
+                              </span>
+                            </div>
+                            <div className="text-xs text-amber-300">{daysLeft} days left</div>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await restoreBranchRemote(br.id);
+                                showToast(`Restored "${br.name}"`);
+                                await refresh();
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              Restore
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm(`PERMANENTLY delete branch "${br.name}"?`)) {
+                                  return;
+                                }
+                                await deleteBranchRemote(br.id);
+                                showToast(`Deleted "${br.name}" forever`);
+                                await refresh();
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-rose-600/20 px-3 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-600/40"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Delete Forever
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
         )}
       </main>
 

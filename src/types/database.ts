@@ -29,6 +29,7 @@ export interface Brand {
   trial_ends_at?: string | null;
   next_billing_date?: string | null;
   owner_contact_email?: string | null;
+  deleted_at?: string | null;
   created_at: string;
 }
 
@@ -40,6 +41,7 @@ export interface Branch {
   address: string | null;
   is_active: boolean;
   last_heartbeat_at?: string | null;
+  deleted_at?: string | null;
   created_at: string;
 }
 
@@ -108,6 +110,15 @@ export interface PlatformKioskStatus {
   is_active: boolean;
   last_heartbeat_at: string | null;
   today_orders: number;
+}
+
+export interface TrashedBranchRecord {
+  id: string;
+  brand_id: string;
+  brand_name: string;
+  name: string;
+  slug: string;
+  deleted_at: string;
 }
 
 export interface Order {
