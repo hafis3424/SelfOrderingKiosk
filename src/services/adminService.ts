@@ -35,12 +35,21 @@ export interface AdminDataSnapshot {
   mode: 'supabase' | 'demo';
 }
 
-export async function getCurrentStaffProfile(): Promise<Profile | null> {
-  if (!isSupabaseConfigured || !supabase) return null;
+export interface AuthProfileLookup {
+  profile: Profile | null;
+  authUser: { id: string; email: string } | null;
+}
+
+export async function getCurrentAuthAndProfile(): Promise<AuthProfileLookup> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { profile: null, authUser: null };
+  }
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  if (!session?.user) return null;
+  if (!session?.user) {
+    return { profile: null, authUser: null };
+  }
 
   const { data, error } = await supabase
     .from('profiles')
@@ -48,8 +57,15 @@ export async function getCurrentStaffProfile(): Promise<Profile | null> {
     .eq('id', session.user.id)
     .maybeSingle();
 
-  if (error || !data) return null;
-  return data as Profile;
+  return {
+    profile: error || !data ? null : (data as Profile),
+    authUser: { id: session.user.id, email: session.user.email ?? '' },
+  };
+}
+
+export async function getCurrentStaffProfile(): Promise<Profile | null> {
+  const { profile } = await getCurrentAuthAndProfile();
+  return profile;
 }
 
 export async function loadAdminData(profile: Profile | null): Promise<AdminDataSnapshot> {
@@ -243,6 +259,42 @@ export async function deleteMenuItemRemote(itemId: string): Promise<void> {
   if (!supabase) throw new Error('Supabase not configured');
   const { error } = await supabase.from('menu_items').delete().eq('id', itemId);
   if (error) throw new Error(error.message);
+}
+
+export async function saveBrandRemote(
+  brand: Pick<Brand, 'id' | 'name' | 'slug' | 'logo_url' | 'primary_color'>
+): Promise<Brand> {
+  if (!supabase) throw new Error('Supabase not configured');
+  const { data, error } = await supabase
+    .from('brands')
+    .update({
+      name: brand.name,
+      slug: brand.slug,
+      logo_url: brand.logo_url,
+      primary_color: brand.primary_color,
+    })
+    .eq('id', brand.id)
+    .select('*')
+    .single();
+  if (error) throw new Error(error.message);
+  return data as Brand;
+}
+
+export async function deleteBranchRemote(branchId: string): Promise<void> {
+  if (!supabase) throw new Error('Supabase not configured');
+  const { error } = await supabase.from('branches').delete().eq('id', branchId);
+  if (error) throw new Error(error.message);
+}
+
+export async function loadBrandStaffProfiles(brandId: string): Promise<Profile[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('brand_id', brandId)
+    .order('created_at', { ascending: true });
+  if (error || !data) return [];
+  return data as Profile[];
 }
 
 export async function saveBranchRemote(

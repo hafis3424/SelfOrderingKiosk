@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   BarChart3,
+  Building2,
   CheckCircle2,
   ChefHat,
+  Copy,
   Edit3,
   Home,
   ImagePlus,
@@ -15,16 +17,20 @@ import {
   ToggleLeft,
   ToggleRight,
   Trash2,
+  Users,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
+  deleteBranchRemote,
   deleteCategoryRemote,
   deleteMenuItemRemote,
-  getCurrentStaffProfile,
+  getCurrentAuthAndProfile,
   loadAdminData,
+  loadBrandStaffProfiles,
   saveBranchRemote,
+  saveBrandRemote,
   saveCategoryRemote,
   saveMenuItemRemote,
   toggleBranchItemStock,
@@ -32,16 +38,20 @@ import {
   type AdminBranchRecord,
   type AdminDataSnapshot,
 } from '../services/adminService';
-import type { Category, MenuItem, Profile } from '../types/database';
+import type { Brand, Category, MenuItem, Profile } from '../types/database';
 import { formatCurrency, generateUuid } from '../utils/format';
 
-type AdminTab = 'analytics' | 'stock' | 'menu' | 'branches';
+type AdminTab = 'analytics' | 'stock' | 'menu' | 'branches' | 'settings';
 
 export function AdminPage() {
   const [searchParams] = useSearchParams();
   const forceDemo = searchParams.get('demo') === 'true';
 
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [authUser, setAuthUser] = useState<{ id: string; email: string } | null>(null);
+  const [staffProfiles, setStaffProfiles] = useState<Profile[]>([]);
+  const [brandDraft, setBrandDraft] = useState<Partial<Brand> | null>(null);
+  const [isSavingBrand, setIsSavingBrand] = useState(false);
   const [data, setData] = useState<AdminDataSnapshot | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [tab, setTab] = useState<AdminTab>('analytics');
@@ -62,18 +72,28 @@ export function AdminPage() {
   const refresh = useCallback(async () => {
     setIsLoading(true);
     try {
-      const staffProfile = forceDemo ? null : await getCurrentStaffProfile();
-      setProfile(staffProfile);
-      const snapshot = await loadAdminData(staffProfile);
+      const lookup = forceDemo
+        ? { profile: null, authUser: null }
+        : await getCurrentAuthAndProfile();
+      setProfile(lookup.profile);
+      setAuthUser(lookup.authUser);
+      const snapshot = await loadAdminData(lookup.profile);
       setData(snapshot);
+      setBrandDraft(snapshot.brand);
+      if (lookup.profile?.role === 'super_admin' && snapshot.mode === 'supabase') {
+        const staff = await loadBrandStaffProfiles(lookup.profile.brand_id);
+        setStaffProfiles(staff);
+      } else {
+        setStaffProfiles([]);
+      }
       if (snapshot.branches.length > 0) {
         const defaultBranch =
-          staffProfile?.role === 'branch_manager' && staffProfile.branch_id
-            ? staffProfile.branch_id
+          lookup.profile?.role === 'branch_manager' && lookup.profile.branch_id
+            ? lookup.profile.branch_id
             : snapshot.branches[0].id;
         setSelectedBranchId((prev) => prev || defaultBranch);
       }
-      if (staffProfile?.role === 'branch_manager') {
+      if (lookup.profile?.role === 'branch_manager') {
         setTab('stock');
       }
     } finally {
@@ -347,6 +367,66 @@ export function AdminPage() {
     }
   };
 
+  const handleDeleteBranch = async (branch: AdminBranchRecord) => {
+    if (!data) return;
+    if (
+      !window.confirm(
+        `Delete branch "${branch.name}"? Orders belonging to this branch will also be removed.`
+      )
+    ) {
+      return;
+    }
+    try {
+      if (data.mode === 'supabase') await deleteBranchRemote(branch.id);
+      setData((prev) =>
+        prev
+          ? { ...prev, branches: prev.branches.filter((b) => b.id !== branch.id) }
+          : prev
+      );
+      showToast(`Deleted branch "${branch.name}"`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete branch');
+    }
+  };
+
+  const handleSaveBrand = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!data || !brandDraft?.name?.trim() || !brandDraft?.slug?.trim()) return;
+    setIsSavingBrand(true);
+    try {
+      const nextBrand = {
+        id: data.brand.id,
+        name: brandDraft.name.trim(),
+        slug: brandDraft.slug
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, '-'),
+        logo_url: brandDraft.logo_url ?? null,
+        primary_color: brandDraft.primary_color || '#E11D48',
+      };
+      const saved =
+        data.mode === 'supabase'
+          ? await saveBrandRemote(nextBrand)
+          : { ...data.brand, ...nextBrand };
+      setData((prev) => (prev ? { ...prev, brand: saved } : prev));
+      setBrandDraft(saved);
+      showToast('Brand settings updated');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save brand');
+    } finally {
+      setIsSavingBrand(false);
+    }
+  };
+
+  const handleCopyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`${label} copied`);
+    } catch {
+      showToast('Select and copy manually');
+    }
+  };
+
   const handleSignOut = async () => {
     if (supabase) await supabase.auth.signOut();
     window.location.href = '/login';
@@ -441,6 +521,7 @@ export function AdminPage() {
             { id: 'stock' as const, label: 'Branch Stock', icon: ToggleRight, show: true },
             { id: 'menu' as const, label: 'Global Menu', icon: UtensilsCrossed, show: isSuperAdmin },
             { id: 'branches' as const, label: 'Branches', icon: MapPin, show: isSuperAdmin },
+            { id: 'settings' as const, label: 'Brand & Staff', icon: Building2, show: isSuperAdmin },
           ]
             .filter((t) => t.show)
             .map(({ id, label, icon: Icon }) => (
@@ -463,7 +544,38 @@ export function AdminPage() {
 
       {/* Main Content */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        {data.mode === 'demo' && (
+        {/* Logged in via Supabase Auth, but missing profiles row */}
+        {authUser && !profile && (
+          <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
+            <div className="font-extrabold">
+              Signed in as {authUser.email} — Role Not Assigned Yet
+            </div>
+            <p className="mt-1">
+              Run this 1-line SQL in your Supabase <strong>SQL Editor</strong> to activate{' '}
+              <code>super_admin</code> access for this account, then refresh:
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <code className="block flex-1 overflow-x-auto rounded-lg bg-white px-3 py-2 font-mono text-[11px] text-slate-800 ring-1 ring-rose-200">
+                {`insert into public.profiles (id, email, full_name, role, brand_id) values ('${authUser.id}', '${authUser.email}', 'Owner', 'super_admin', '11111111-1111-1111-1111-111111111111') on conflict (id) do update set role = 'super_admin';`}
+              </code>
+              <button
+                type="button"
+                onClick={() =>
+                  void handleCopyText(
+                    `insert into public.profiles (id, email, full_name, role, brand_id) values ('${authUser.id}', '${authUser.email}', 'Owner', 'super_admin', '11111111-1111-1111-1111-111111111111') on conflict (id) do update set role = 'super_admin';`,
+                    'SQL snippet'
+                  )
+                }
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-rose-600 px-3 font-bold text-white hover:bg-rose-700"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy SQL
+              </button>
+            </div>
+          </div>
+        )}
+
+        {data.mode === 'demo' && !authUser && (
           <div className="mb-5 rounded-2xl bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 ring-1 ring-amber-200">
             <strong>Demo Preview Mode:</strong> Changes stay in browser memory. Sign in on{' '}
             <Link to="/login" className="underline">
@@ -844,21 +956,46 @@ export function AdminPage() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-base font-extrabold text-slate-900">{branch.name}</h3>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-base font-extrabold text-slate-900">{branch.name}</h3>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            branch.is_active
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {branch.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                      </div>
                       <p className="font-mono text-xs text-rose-600">/{branch.slug}</p>
                     </div>
-                    <button
-                      type="button"
-                      aria-label={`Edit branch ${branch.name}`}
-                      onClick={() => setEditingBranch(branch)}
-                      className="rounded-lg bg-slate-100 p-2 text-slate-600 hover:bg-slate-200"
-                    >
-                      <Edit3 className="h-4 w-4" />
-                    </button>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`Edit branch ${branch.name}`}
+                        onClick={() => setEditingBranch(branch)}
+                        className="rounded-lg bg-slate-100 p-2 text-slate-600 hover:bg-slate-200"
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete branch ${branch.name}`}
+                        onClick={() => void handleDeleteBranch(branch)}
+                        className="rounded-lg bg-slate-100 p-2 text-slate-500 hover:bg-rose-100 hover:text-rose-700"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                   {branch.address && (
                     <p className="mt-2 text-xs text-slate-500">{branch.address}</p>
                   )}
+                  <div className="mt-2 flex flex-wrap gap-3 text-[11px] font-semibold text-slate-500">
+                    <span>UPI: {branch.upi_id || '—'}</span>
+                    <span>PIN: ••••</span>
+                  </div>
                   <div className="mt-4 flex flex-wrap gap-2">
                     <Link
                       to={`/kiosk/${branch.slug}`}
@@ -876,6 +1013,187 @@ export function AdminPage() {
                 </div>
               ))}
             </div>
+          </div>
+        )}
+        {/* TAB 5: BRAND & STAFF SETTINGS (super_admin) */}
+        {tab === 'settings' && isSuperAdmin && brandDraft && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {/* Brand Identity */}
+            <form
+              onSubmit={(e) => void handleSaveBrand(e)}
+              className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+            >
+              <div className="flex items-center gap-2">
+                <Building2 className="h-5 w-5 text-rose-600" />
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    Main Brand Settings
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Applies to all branches & sub-branches under this brand.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold uppercase text-slate-500">
+                  Brand Name
+                </label>
+                <input
+                  required
+                  value={brandDraft.name ?? ''}
+                  onChange={(e) => setBrandDraft({ ...brandDraft, name: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold outline-none focus:border-rose-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-500">
+                    Brand Slug
+                  </label>
+                  <input
+                    required
+                    value={brandDraft.slug ?? ''}
+                    onChange={(e) => setBrandDraft({ ...brandDraft, slug: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm outline-none focus:border-rose-500"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase text-slate-500">
+                    Primary Color
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={brandDraft.primary_color ?? '#E11D48'}
+                      onChange={(e) =>
+                        setBrandDraft({ ...brandDraft, primary_color: e.target.value })
+                      }
+                      className="h-10 w-12 cursor-pointer rounded-lg border border-slate-300"
+                    />
+                    <input
+                      value={brandDraft.primary_color ?? '#E11D48'}
+                      onChange={(e) =>
+                        setBrandDraft({ ...brandDraft, primary_color: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 rounded-xl border border-dashed border-slate-300 p-3">
+                {brandDraft.logo_url && (
+                  <img
+                    src={brandDraft.logo_url}
+                    alt="Brand logo"
+                    className="h-12 w-12 rounded-xl object-cover"
+                  />
+                )}
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200">
+                  <ImagePlus className="h-4 w-4" />
+                  {isUploadingImage ? 'Uploading...' : 'Upload Brand Logo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setIsUploadingImage(true);
+                      try {
+                        const url = await uploadMenuImage(file, data.brand.id);
+                        if (url) setBrandDraft({ ...brandDraft, logo_url: url });
+                      } finally {
+                        setIsUploadingImage(false);
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSavingBrand}
+                className="min-h-[48px] w-full rounded-xl bg-rose-600 text-sm font-extrabold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {isSavingBrand ? 'Saving...' : 'Save Brand Settings'}
+              </button>
+            </form>
+
+            {/* Staff & Role Management */}
+            <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="flex items-center gap-2">
+                <Users className="h-5 w-5 text-rose-600" />
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    Staff Accounts & Roles
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Assign <code>super_admin</code> (HQ) or <code>branch_manager</code> (single
+                    outlet).
+                  </p>
+                </div>
+              </div>
+
+              {staffProfiles.length > 0 ? (
+                <ul className="space-y-2">
+                  {staffProfiles.map((sp) => {
+                    const branchName = data.branches.find((b) => b.id === sp.branch_id)?.name;
+                    return (
+                      <li
+                        key={sp.id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-bold text-slate-900">
+                            {sp.full_name || sp.email}
+                          </div>
+                          <div className="truncate text-slate-500">{sp.email}</div>
+                        </div>
+                        <span className="shrink-0 rounded-md bg-white px-2 py-1 font-bold text-rose-700 ring-1 ring-rose-200">
+                          {sp.role === 'super_admin'
+                            ? 'super_admin'
+                            : `manager • ${branchName ?? 'branch'}`}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+                  No staff profiles loaded yet. Create users in Supabase{' '}
+                  <strong>Authentication → Users</strong>, then link their role using the SQL
+                  template below.
+                </p>
+              )}
+
+              <div className="rounded-xl bg-slate-900 p-3.5 text-[11px] text-slate-100">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="font-bold text-amber-300">Add Staff SQL Template</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopyText(
+                        `insert into public.profiles (id, email, full_name, role, brand_id, branch_id)\nvalues ('USER_UUID', 'manager@example.com', 'Branch Manager', 'branch_manager', '${data.brand.id}', '${data.branches[0]?.id ?? 'BRANCH_UUID'}');`,
+                        'Staff SQL template'
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 font-bold hover:bg-white/20"
+                  >
+                    <Copy className="h-3 w-3" />
+                    Copy
+                  </button>
+                </div>
+                <pre className="overflow-x-auto font-mono leading-relaxed text-slate-300">
+{`-- Change 'branch_manager' to 'super_admin' (and branch_id to null) for HQ
+insert into public.profiles (id, email, full_name, role, brand_id, branch_id)
+values ('USER_UUID', 'manager@example.com', 'Name', 'branch_manager',
+        '${data.brand.id}', '${data.branches[0]?.id ?? 'BRANCH_UUID'}');`}
+                </pre>
+              </div>
+            </section>
           </div>
         )}
       </main>
@@ -1149,6 +1467,16 @@ export function AdminPage() {
                 className="rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm outline-none focus:border-rose-500"
               />
             </div>
+            <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+              <input
+                type="checkbox"
+                checked={editingBranch.is_active ?? true}
+                onChange={(e) =>
+                  setEditingBranch({ ...editingBranch, is_active: e.target.checked })
+                }
+              />
+              Branch Active (accepting kiosk orders)
+            </label>
             <button
               type="submit"
               className="min-h-[48px] w-full rounded-xl bg-rose-600 text-sm font-extrabold text-white hover:bg-rose-700"
