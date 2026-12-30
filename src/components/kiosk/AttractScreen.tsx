@@ -33,11 +33,18 @@ export function AttractScreen({
 }: AttractScreenProps) {
   const t = KIOSK_TRANSLATIONS[language];
 
+  const accent = brand.primary_color || '#E11D48';
+
   return (
-    <section className="no-print relative flex min-h-dvh select-none flex-col overflow-x-hidden bg-gradient-to-br from-rose-700 via-rose-600 to-orange-500 text-white">
+    <section
+      className="no-print relative flex min-h-dvh select-none flex-col overflow-x-hidden text-white"
+      style={{
+        background: `linear-gradient(135deg, ${accent} 0%, ${accent}dd 55%, #0f172a 145%)`,
+      }}
+    >
       {/* Decorative soft glow circles */}
-      <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-amber-300/25 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-32 -left-24 h-96 w-96 rounded-full bg-rose-950/35 blur-3xl" />
+      <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-amber-300/20 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-32 -left-24 h-96 w-96 rounded-full bg-black/25 blur-3xl" />
 
       {/* Top Bar */}
       <header className="relative z-10 flex flex-wrap items-center justify-between gap-2.5 px-4 py-4 sm:px-8 sm:py-5">
@@ -47,8 +54,16 @@ export function AttractScreen({
           title="Tap 5 times for Kiosk Settings"
           className="flex min-w-0 items-center gap-2.5 text-left transition active:scale-95 sm:gap-3"
         >
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-rose-600 shadow-lg sm:h-12 sm:w-12">
-            <UtensilsCrossed className="h-5 w-5 sm:h-6 sm:w-6" />
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white shadow-lg sm:h-12 sm:w-12">
+            {brand.logo_url ? (
+              <img
+                src={brand.logo_url}
+                alt={brand.name}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <UtensilsCrossed className="h-5 w-5 sm:h-6 sm:w-6" style={{ color: accent }} />
+            )}
           </div>
           <div className="min-w-0">
             <div className="truncate text-base font-extrabold tracking-tight sm:text-lg">
@@ -121,9 +136,10 @@ export function AttractScreen({
             onClick={() => onOrderTypeChange('dine_in')}
             className={`flex min-h-[68px] flex-col items-center justify-center gap-1.5 rounded-2xl border-2 px-3 py-3 text-sm font-bold transition sm:min-h-[82px] sm:text-base ${
               orderType === 'dine_in'
-                ? 'border-white bg-white text-rose-700 shadow-xl'
+                ? 'border-white bg-white shadow-xl'
                 : 'border-white/35 bg-white/10 text-white hover:bg-white/20'
             }`}
+            style={orderType === 'dine_in' ? { color: accent } : undefined}
           >
             <UtensilsCrossed className="h-5 w-5 sm:h-6 sm:w-6" />
             <span>{t.dineIn}</span>
@@ -134,9 +150,10 @@ export function AttractScreen({
             onClick={() => onOrderTypeChange('takeaway')}
             className={`flex min-h-[68px] flex-col items-center justify-center gap-1.5 rounded-2xl border-2 px-3 py-3 text-sm font-bold transition sm:min-h-[82px] sm:text-base ${
               orderType === 'takeaway'
-                ? 'border-white bg-white text-rose-700 shadow-xl'
+                ? 'border-white bg-white shadow-xl'
                 : 'border-white/35 bg-white/10 text-white hover:bg-white/20'
             }`}
+            style={orderType === 'takeaway' ? { color: accent } : undefined}
           >
             <ShoppingBag className="h-5 w-5 sm:h-6 sm:w-6" />
             <span>{t.takeaway}</span>

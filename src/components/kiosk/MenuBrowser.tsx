@@ -80,6 +80,8 @@ export function MenuBrowser({
     qtyById.set(ci.item.id, ci.quantity);
   }
 
+  const accent = brand.primary_color || '#E11D48';
+
   return (
     <div className="no-print flex min-h-dvh flex-col overflow-x-clip bg-slate-50">
       {/* Sticky Top Header */}
@@ -92,9 +94,18 @@ export function MenuBrowser({
               onClick={onBackHome}
               title={t.switchToStart}
               aria-label={t.switchToStart}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white shadow-sm transition hover:bg-rose-700 sm:h-12 sm:w-12"
+              className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl text-white shadow-sm transition hover:opacity-90 sm:h-12 sm:w-12"
+              style={{ backgroundColor: accent }}
             >
-              <Home className="h-5 w-5" />
+              {brand.logo_url ? (
+                <img
+                  src={brand.logo_url}
+                  alt={brand.name}
+                  className="h-full w-full bg-white object-cover"
+                />
+              ) : (
+                <Home className="h-5 w-5" />
+              )}
             </button>
             <div className="min-w-0">
               <button
@@ -195,11 +206,15 @@ export function MenuBrowser({
               type="button"
               onClick={onOpenCart}
               aria-label={t.viewCart}
-              className="relative inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-rose-600 px-3 text-sm font-bold text-white shadow-sm transition hover:bg-rose-700 sm:min-h-[48px] sm:px-4"
+              className="relative inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-sm font-bold text-white shadow-sm transition hover:opacity-90 sm:min-h-[48px] sm:px-4"
+              style={{ backgroundColor: accent }}
             >
               <ShoppingCart className="h-5 w-5 shrink-0" />
               <span className="hidden lg:inline">{t.viewCart}</span>
-              <span className="rounded-full bg-white px-2 py-0.5 text-xs font-extrabold text-rose-700">
+              <span
+                className="rounded-full bg-white px-2 py-0.5 text-xs font-extrabold"
+                style={{ color: accent }}
+              >
                 {cartCount}
               </span>
             </button>

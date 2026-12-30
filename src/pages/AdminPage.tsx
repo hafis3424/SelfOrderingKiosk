@@ -610,6 +610,38 @@ export function AdminPage() {
           </div>
         )}
 
+        {/* New Brand Onboarding Checklist Banner (shown automatically when menu is empty) */}
+        {isSuperAdmin && data.mode === 'supabase' && (data.categories.length === 0 || data.menuItems.length === 0) && (
+          <div className="mb-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-xs text-sky-900">
+            <div className="font-extrabold">
+              Finish Setting Up {data.brand.name} (Shared Automatically Across All Branches)
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setTab('settings')}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-white px-3 font-bold text-slate-800 ring-1 ring-sky-200 hover:bg-sky-100"
+              >
+                1. Upload Logo & Color {data.brand.logo_url ? '✓' : ''}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('menu')}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-white px-3 font-bold text-slate-800 ring-1 ring-sky-200 hover:bg-sky-100"
+              >
+                2. Add Categories ({data.categories.length}) & Items ({data.menuItems.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('branches')}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-white px-3 font-bold text-slate-800 ring-1 ring-sky-200 hover:bg-sky-100"
+              >
+                3. Check Branches ({data.branches.length}) & Share Kiosk URL
+              </button>
+            </div>
+          </div>
+        )}
+
         {data.mode === 'demo' && !authUser && (
           <div className="mb-5 rounded-2xl bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 ring-1 ring-amber-200">
             <strong>Demo Preview Mode:</strong> Changes stay in browser memory. Sign in on{' '}
@@ -1044,6 +1076,19 @@ export function AdminPage() {
                     >
                       Open Kitchen
                     </Link>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyText(
+                          `${window.location.origin}/kiosk/${branch.slug}`,
+                          `${branch.name} Kiosk URL`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
+                    >
+                      <Copy className="h-3 w-3" />
+                      Copy URL
+                    </button>
                   </div>
                 </div>
               ))}

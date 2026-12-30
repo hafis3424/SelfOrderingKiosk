@@ -626,12 +626,25 @@ export function PlatformPage() {
                 <X className="h-5 w-5 text-slate-400" />
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <input
                 required
-                placeholder="Brand Name"
+                placeholder="Brand Name (e.g., ABC Foods)"
                 value={newTenant.name}
-                onChange={(e) => setNewTenant({ ...newTenant, name: e.target.value })}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  const slug = name
+                    .toLowerCase()
+                    .trim()
+                    .replace(/[^a-z0-9]+/g, '-')
+                    .replace(/(^-|-$)/g, '');
+                  setNewTenant((prev) => ({
+                    ...prev,
+                    name,
+                    slug,
+                    first_branch_slug: slug ? `${slug}-main` : '',
+                  }));
+                }}
                 className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm outline-none focus:border-rose-500"
               />
               <input
@@ -640,6 +653,24 @@ export function PlatformPage() {
                 value={newTenant.slug}
                 onChange={(e) => setNewTenant({ ...newTenant, slug: e.target.value })}
                 className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-sm outline-none focus:border-rose-500"
+              />
+            </div>
+            <div className="flex items-center gap-3">
+              <label className="text-xs font-bold text-slate-400">Brand Color:</label>
+              <input
+                type="color"
+                value={newTenant.primary_color}
+                onChange={(e) =>
+                  setNewTenant({ ...newTenant, primary_color: e.target.value })
+                }
+                className="h-9 w-12 cursor-pointer rounded-lg border border-slate-700 bg-slate-950"
+              />
+              <input
+                value={newTenant.primary_color}
+                onChange={(e) =>
+                  setNewTenant({ ...newTenant, primary_color: e.target.value })
+                }
+                className="w-28 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs outline-none"
               />
             </div>
             <input
