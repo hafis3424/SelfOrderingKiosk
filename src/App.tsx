@@ -5,10 +5,13 @@ import {
   Database,
   LayoutDashboard,
   Lock,
+  MapPin,
   Printer,
   Store,
 } from 'lucide-react';
+import { DEMO_BRANCHES } from './data/mockSeed';
 import { APP_CONFIG, isSupabaseConfigured } from './lib/supabase';
+import { KioskPage } from './pages/KioskPage';
 import { useSettingsStore } from './store/useSettingsStore';
 
 function HomeView() {
@@ -18,7 +21,7 @@ function HomeView() {
     {
       title: 'Customer Kiosk',
       route: `/kiosk/${defaultBranchSlug}`,
-      milestone: 'Milestone 2',
+      milestone: 'Ready (M2)',
       description: 'Bilingual EN / മലയാളം touch ordering, upsells, UPI QR & Pay at Counter.',
       icon: Store,
     },
@@ -50,7 +53,7 @@ function HomeView() {
       <div className="mb-8 flex flex-wrap items-center gap-3">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
           <CheckCircle2 className="h-3.5 w-3.5" />
-          Milestone 1 Ready
+          Milestone 2 Ready
         </span>
         <span
           className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${
@@ -103,6 +106,26 @@ function HomeView() {
           </Link>
         ))}
       </div>
+
+      {/* Multi-Branch Quick Launchers */}
+      <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+          <MapPin className="h-4 w-4 text-rose-600" />
+          Launch Kiosk by Branch (Multi-Chain Demo)
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2.5">
+          {DEMO_BRANCHES.map((branch) => (
+            <Link
+              key={branch.id}
+              to={`/kiosk/${branch.slug}`}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-rose-50 px-4 text-sm font-bold text-rose-700 ring-1 ring-rose-200 transition hover:bg-rose-600 hover:text-white"
+            >
+              <span>{branch.name}</span>
+              <span className="font-mono text-xs opacity-75">/{branch.slug}</span>
+            </Link>
+          ))}
+        </div>
+      </div>
     </main>
   );
 }
@@ -142,16 +165,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<HomeView />} />
-      <Route
-        path="/kiosk/:branchSlug"
-        element={
-          <PlaceholderRoute
-            title="Customer Kiosk"
-            milestone="Milestone 2"
-            description="Attract screen, bilingual EN / മലയാളം menu, smart upsell modal, checkout, and PDF/thermal receipt flow will be built next."
-          />
-        }
-      />
+      <Route path="/kiosk/:branchSlug" element={<KioskPage />} />
       <Route
         path="/kitchen/:branchSlug"
         element={

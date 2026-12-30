@@ -1,0 +1,324 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
+import { AttractScreen } from '../components/kiosk/AttractScreen';
+import { CartDrawer } from '../components/kiosk/CartDrawer';
+import { CheckoutModal } from '../components/kiosk/CheckoutModal';
+import { ConfirmationScreen } from '../components/kiosk/ConfirmationScreen';
+import { MenuBrowser } from '../components/kiosk/MenuBrowser';
+import { UpsellModal } from '../components/kiosk/UpsellModal';
+import { APP_CONFIG } from '../lib/supabase';
+import {
+  flushOfflineOrderQueue,
+  loadKioskMenu,
+  submitKioskOrder,
+  type KioskMenuPayload,
+} from '../services/kioskService';
+import {
+  selectCartCount,
+  selectCartTotal,
+  useCartStore,
+} from '../store/useCartStore';
+import { useSettingsStore } from '../store/useSettingsStore';
+import type { MenuItem, OrderWithItems } from '../types/database';
+
+type KioskStep = 'attract' | 'menu' | 'confirmation';
+
+export function KioskPage() {
+  const { branchSlug = APP_CONFIG.defaultBranchSlug } = useParams();
+  const navigate = useNavigate();
+
+  const { language, setLanguage, setDefaultBranchSlug } = useSettingsStore();
+  const {
+    items: cartItems,
+    orderType,
+    pendingOfflineOrders,
+    setBranchSlug,
+    setOrderType,
+    addItem,
+    decrementItem,
+    clearCart,
+    getOrCreateIdempotencyKey,
+    resetIdempotencyKey,
+  } = useCartStore();
+
+  const [menuData, setMenuData] = useState<KioskMenuPayload | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [step, setStep] = useState<KioskStep>('attract');
+  const [selectedCategoryId, setSelectedCategoryId] = useState('all');
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isUpsellOpen, setIsUpsellOpen] = useState(false);
+  const [activeUpsellSuggestions, setActiveUpsellSuggestions] = useState<MenuItem[]>([]);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isOffline, setIsOffline] = useState(
+    typeof navigator === 'undefined' ? false : !navigator.onLine
+  );
+  const [confirmedOrder, setConfirmedOrder] = useState<{
+    orderWithItems: OrderWithItems;
+    queuedOffline: boolean;
+  } | null>(null);
+  const [activeIdempotencyKey, setActiveIdempotencyKey] = useState('');
+
+  // Load branch menu (Supabase -> cache -> mock)
+  useEffect(() => {
+    let active = true;
+    setIsLoading(true);
+    setBranchSlug(branchSlug);
+    setDefaultBranchSlug(branchSlug);
+    setSelectedCategoryId('all');
+    setStep('attract');
+    setConfirmedOrder(null);
+
+    loadKioskMenu(branchSlug)
+      .then((payload) => {
+        if (!active) return;
+        setMenuData(payload);
+        document.title = `${payload.brand.name} — ${payload.branch.name} Kiosk`;
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [branchSlug, setBranchSlug, setDefaultBranchSlug]);
+
+  // Listen for online/offline changes and sync queued orders when back online
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOffline(false);
+      void flushOfflineOrderQueue();
+    };
+    const handleOffline = () => setIsOffline(true);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const unavailableSet = useMemo(
+    () => new Set(menuData?.unavailableItemIds ?? []),
+    [menuData]
+  );
+
+  const cartItemIds = useMemo(
+    () => new Set(cartItems.map((ci) => ci.item.id)),
+    [cartItems]
+  );
+
+  const cartCount = useMemo(() => selectCartCount(cartItems), [cartItems]);
+  const cartTotal = useMemo(() => selectCartTotal(cartItems), [cartItems]);
+
+  // Smart Upsell suggestions: if cart has a non-combo item with upsell links not yet in cart
+  const upsellSuggestions = useMemo<MenuItem[]>(() => {
+    if (!menuData) return [];
+
+    const hasCombo = cartItems.some((ci) => ci.item.is_combo);
+    if (hasCombo) return [];
+
+    const suggestedIds = new Set<string>();
+    for (const ci of cartItems) {
+      if (ci.item.is_combo) continue;
+      for (const upsellId of ci.item.upsell_item_ids ?? []) {
+        if (!cartItemIds.has(upsellId) && !unavailableSet.has(upsellId)) {
+          suggestedIds.add(upsellId);
+        }
+      }
+    }
+
+    return menuData.menuItems
+      .filter((item) => suggestedIds.has(item.id) && item.is_active)
+      .slice(0, 4);
+  }, [menuData, cartItems, cartItemIds, unavailableSet]);
+
+  const handleProceedToPay = () => {
+    if (cartItems.length === 0) return;
+    setIsCartOpen(false);
+    const key = getOrCreateIdempotencyKey();
+    setActiveIdempotencyKey(key);
+
+    if (upsellSuggestions.length > 0) {
+      setActiveUpsellSuggestions(upsellSuggestions);
+      setIsUpsellOpen(true);
+    } else {
+      setIsCheckoutOpen(true);
+    }
+  };
+
+  const handleContinueFromUpsell = () => {
+    setIsUpsellOpen(false);
+    setActiveUpsellSuggestions([]);
+    setIsCheckoutOpen(true);
+  };
+
+  const placeOrder = useCallback(
+    async (paymentMethod: 'upi' | 'counter', paymentStatus: 'pending' | 'paid') => {
+      if (!menuData || cartItems.length === 0 || isSubmitting) return;
+      setIsSubmitting(true);
+      try {
+        const key = activeIdempotencyKey || getOrCreateIdempotencyKey();
+        const result = await submitKioskOrder({
+          brand: menuData.brand,
+          branch: menuData.branch,
+          orderType,
+          paymentMethod,
+          paymentStatus,
+          cartItems,
+          idempotencyKey: key,
+          isOffline,
+        });
+
+        setConfirmedOrder({
+          orderWithItems: result.orderWithItems,
+          queuedOffline: result.queuedOffline,
+        });
+        setIsCheckoutOpen(false);
+        setIsUpsellOpen(false);
+        setIsCartOpen(false);
+        clearCart();
+        resetIdempotencyKey();
+        setStep('confirmation');
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [
+      menuData,
+      cartItems,
+      isSubmitting,
+      activeIdempotencyKey,
+      getOrCreateIdempotencyKey,
+      orderType,
+      isOffline,
+      clearCart,
+      resetIdempotencyKey,
+    ]
+  );
+
+  const handleStartNewOrder = useCallback(() => {
+    clearCart();
+    resetIdempotencyKey();
+    setConfirmedOrder(null);
+    setIsCartOpen(false);
+    setIsUpsellOpen(false);
+    setIsCheckoutOpen(false);
+    setSelectedCategoryId('all');
+    setStep('attract');
+  }, [clearCart, resetIdempotencyKey]);
+
+  const handleSwitchBranch = (newSlug: string) => {
+    if (newSlug === branchSlug) return;
+    navigate(`/kiosk/${newSlug}`);
+  };
+
+  if (isLoading || !menuData) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50">
+        <Loader2 className="h-10 w-10 animate-spin text-rose-600" />
+        <p className="mt-3 text-sm font-semibold text-slate-600">Loading kiosk menu...</p>
+      </div>
+    );
+  }
+
+  if (step === 'confirmation' && confirmedOrder) {
+    return (
+      <ConfirmationScreen
+        brand={menuData.brand}
+        branch={menuData.branch}
+        orderWithItems={confirmedOrder.orderWithItems}
+        queuedOffline={confirmedOrder.queuedOffline}
+        language={language}
+        onStartNewOrder={handleStartNewOrder}
+      />
+    );
+  }
+
+  if (step === 'attract') {
+    return (
+      <AttractScreen
+        brand={menuData.brand}
+        branch={menuData.branch}
+        allBranches={menuData.allBranches}
+        language={language}
+        orderType={orderType}
+        isOffline={isOffline}
+        onLanguageChange={setLanguage}
+        onOrderTypeChange={setOrderType}
+        onStartOrder={() => setStep('menu')}
+        onSwitchBranch={handleSwitchBranch}
+      />
+    );
+  }
+
+  return (
+    <>
+      <MenuBrowser
+        brand={menuData.brand}
+        branch={menuData.branch}
+        categories={menuData.categories}
+        menuItems={menuData.menuItems}
+        unavailableItemIds={unavailableSet}
+        selectedCategoryId={selectedCategoryId}
+        cartItems={cartItems}
+        cartCount={cartCount}
+        cartTotal={cartTotal}
+        language={language}
+        orderType={orderType}
+        isOffline={isOffline}
+        queuedCount={pendingOfflineOrders.length}
+        onSelectCategory={setSelectedCategoryId}
+        onLanguageChange={setLanguage}
+        onOrderTypeChange={setOrderType}
+        onAddItem={addItem}
+        onDecrementItem={decrementItem}
+        onOpenCart={() => setIsCartOpen(true)}
+        onBackHome={() => setStep('attract')}
+      />
+
+      <CartDrawer
+        isOpen={isCartOpen}
+        items={cartItems}
+        total={cartTotal}
+        language={language}
+        orderType={orderType}
+        onClose={() => setIsCartOpen(false)}
+        onAddItem={addItem}
+        onDecrementItem={decrementItem}
+        onClearCart={clearCart}
+        onProceedToPay={handleProceedToPay}
+      />
+
+      <UpsellModal
+        isOpen={isUpsellOpen}
+        suggestions={activeUpsellSuggestions}
+        addedItemIds={cartItemIds}
+        language={language}
+        onAddSuggestion={addItem}
+        onContinue={handleContinueFromUpsell}
+        onClose={() => {
+          setIsUpsellOpen(false);
+          setActiveUpsellSuggestions([]);
+        }}
+      />
+
+      <CheckoutModal
+        isOpen={isCheckoutOpen}
+        brand={menuData.brand}
+        branch={menuData.branch}
+        total={cartTotal}
+        language={language}
+        isOffline={isOffline}
+        isSubmitting={isSubmitting}
+        idempotencyKey={activeIdempotencyKey || 'pending'}
+        onPayCounter={() => void placeOrder('counter', 'pending')}
+        onPayUpiConfirmed={() => void placeOrder('upi', 'paid')}
+        onClose={() => setIsCheckoutOpen(false)}
+      />
+    </>
+  );
+}

@@ -694,6 +694,16 @@ values
     'demo-calicut@upi',
     true,
     '1234'
+  ),
+  (
+    '22222222-2222-2222-2222-222222222203',
+    '11111111-1111-1111-1111-111111111111',
+    'Malappuram Town',
+    'malappuram-town',
+    'Down Hill, Malappuram, Kerala',
+    'demo-malappuram@upi',
+    true,
+    '1234'
   )
 on conflict (id) do nothing;
 

@@ -47,7 +47,7 @@ Designed for regional QSR chains (10–100 branches) to run on Android phones, t
 
 ## Milestones
 - [x] **Milestone 1:** Project scaffold (Vite + React + TS + Tailwind + Zustand + Supabase client) & `supabase/schema.sql` with RLS and seed data
-- [ ] **Milestone 2:** `/kiosk/:branchSlug` (Attract screen, EN/ML toggle, Menu grid, Cart, Upsell modal, Mock Payment flow)
+- [x] **Milestone 2:** `/kiosk/:branchSlug` (Attract screen, EN/ML toggle, Menu grid, Cart, Upsell modal, Mock UPI QR & Pay at Counter, offline cache, 58mm PDF receipt)
 - [ ] **Milestone 3:** `/kitchen/:branchSlug` (Realtime KDS, sound alert, status updates)
 - [ ] **Milestone 4:** `src/utils/printer.ts` (PDF/print default + Web Bluetooth 58mm ESC/POS + PIN-protected Kiosk Settings modal)
 - [ ] **Milestone 5:** Supabase Edge Functions for Razorpay Dynamic UPI QR & webhook verification

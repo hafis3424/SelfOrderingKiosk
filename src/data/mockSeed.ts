@@ -30,6 +30,15 @@ export const DEMO_BRANCHES: Branch[] = [
     is_active: true,
     created_at: NOW,
   },
+  {
+    id: '22222222-2222-2222-2222-222222222203',
+    brand_id: DEMO_BRAND.id,
+    name: 'Malappuram Town',
+    slug: 'malappuram-town',
+    address: 'Down Hill, Malappuram, Kerala',
+    is_active: true,
+    created_at: NOW,
+  },
 ];
 
 export const DEMO_CATEGORIES: Category[] = [

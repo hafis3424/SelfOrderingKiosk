@@ -24,6 +24,11 @@
   }
 }
 
+/* Hide receipt on screen; show only 58mm thermal layout when printing / saving PDF */
+.print-receipt {
+  display: none;
+}
+
 /* 58mm Thermal Receipt PDF / System Print Layout */
 @media print {
   @page {
