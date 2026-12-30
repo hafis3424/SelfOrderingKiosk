@@ -42,6 +42,7 @@ interface MenuBrowserProps {
   onDecrementItem: (itemId: string) => void;
   onOpenCart: () => void;
   onBackHome: () => void;
+  onLogoTap: () => void;
 }
 
 export function MenuBrowser({
@@ -65,6 +66,7 @@ export function MenuBrowser({
   onDecrementItem,
   onOpenCart,
   onBackHome,
+  onLogoTap,
 }: MenuBrowserProps) {
   const t = KIOSK_TRANSLATIONS[language];
 
@@ -94,9 +96,14 @@ export function MenuBrowser({
               <Home className="h-5 w-5" />
             </button>
             <div className="min-w-0">
-              <div className="truncate text-base font-extrabold text-slate-900 sm:text-lg">
+              <button
+                type="button"
+                onClick={onLogoTap}
+                title="Tap 5 times for Kiosk Settings"
+                className="truncate text-left text-base font-extrabold text-slate-900 sm:text-lg"
+              >
                 {brand.name}
-              </div>
+              </button>
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <span className="truncate font-medium">{branch.name}</span>
                 <span

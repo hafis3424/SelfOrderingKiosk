@@ -1,0 +1,571 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  Bell,
+  BellOff,
+  CheckCircle2,
+  ChefHat,
+  Clock,
+  Flame,
+  Home,
+  Lock,
+  RefreshCw,
+  ShoppingBag,
+  UtensilsCrossed,
+  Volume2,
+  XCircle,
+} from 'lucide-react';
+import { APP_CONFIG, isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  fetchKitchenOrders,
+  loadPublicBranches,
+  updateKitchenOrderStatus,
+  verifyBranchPin,
+} from '../services/kitchenService';
+import { useSettingsStore } from '../store/useSettingsStore';
+import type { Branch, OrderStatus, OrderWithItems } from '../types/database';
+import { formatToken, localize } from '../utils/format';
+import { playOrderChime } from '../utils/sound';
+
+const POLL_INTERVAL_MS = 4000;
+
+function formatElapsed(isoDate: string, nowMs: number): { text: string; minutes: number } {
+  const diffSec = Math.max(0, Math.floor((nowMs - new Date(isoDate).getTime()) / 1000));
+  const mins = Math.floor(diffSec / 60);
+  const secs = diffSec % 60;
+  return {
+    text: `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`,
+    minutes: mins,
+  };
+}
+
+export function KitchenPage() {
+  const { branchSlug = APP_CONFIG.defaultBranchSlug } = useParams();
+  const navigate = useNavigate();
+  const { language, setLanguage } = useSettingsStore();
+
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [unlockedPin, setUnlockedPin] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem(`kds-pin::${branchSlug}`);
+    } catch {
+      return null;
+    }
+  });
+
+  const [orders, setOrders] = useState<OrderWithItems[]>([]);
+  const [source, setSource] = useState<'supabase' | 'local'>('local');
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(Date.now());
+  const seenOrderIdsRef = useRef<Set<string> | null>(null);
+
+  // Sync unlocked PIN when branch changes
+  useEffect(() => {
+    seenOrderIdsRef.current = null;
+    try {
+      setUnlockedPin(sessionStorage.getItem(`kds-pin::${branchSlug}`));
+    } catch {
+      setUnlockedPin(null);
+    }
+  }, [branchSlug]);
+
+  useEffect(() => {
+    void loadPublicBranches().then(setBranches);
+  }, []);
+
+  const currentBranch = useMemo(
+    () =>
+      branches.find((b) => b.slug === branchSlug) ?? {
+        id: branchSlug,
+        brand_id: '',
+        name: branchSlug,
+        slug: branchSlug,
+        address: null,
+        is_active: true,
+        created_at: '',
+      },
+    [branches, branchSlug]
+  );
+
+  // Tick elapsed timer every second
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const refreshOrders = useCallback(async () => {
+    if (!unlockedPin || !currentBranch.id) return;
+    const result = await fetchKitchenOrders(branchSlug, currentBranch.id, unlockedPin);
+    setSource(result.source);
+
+    const nextIds = new Set(result.orders.map((o) => o.order.id));
+    if (seenOrderIdsRef.current !== null && soundEnabled) {
+      const hasNewOrder = result.orders.some(
+        (o) => !seenOrderIdsRef.current!.has(o.order.id) && o.order.status === 'new'
+      );
+      if (hasNewOrder) {
+        playOrderChime();
+      }
+    }
+    seenOrderIdsRef.current = nextIds;
+    setOrders(result.orders);
+  }, [unlockedPin, branchSlug, currentBranch.id, soundEnabled]);
+
+  // Initial load + polling + Supabase Realtime trigger (when staff-authenticated)
+  useEffect(() => {
+    if (!unlockedPin) return;
+    void refreshOrders();
+
+    const interval = window.setInterval(() => {
+      void refreshOrders();
+    }, POLL_INTERVAL_MS);
+
+    let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+    if (isSupabaseConfigured && supabase) {
+      channel = supabase
+        .channel(`kitchen-orders-${currentBranch.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'orders',
+            filter: `branch_id=eq.${currentBranch.id}`,
+          },
+          () => {
+            void refreshOrders();
+          }
+        )
+        .subscribe();
+    }
+
+    return () => {
+      window.clearInterval(interval);
+      if (channel && supabase) {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [unlockedPin, currentBranch.id, refreshOrders]);
+
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pinInput.trim()) return;
+    setIsVerifying(true);
+    setPinError('');
+    try {
+      const ok = await verifyBranchPin(branchSlug, pinInput.trim());
+      if (!ok) {
+        setPinError('Invalid PIN. Please check the branch PIN (demo default: 1234).');
+        return;
+      }
+      try {
+        sessionStorage.setItem(`kds-pin::${branchSlug}`, pinInput.trim());
+      } catch {
+        // ignore storage restrictions
+      }
+      setUnlockedPin(pinInput.trim());
+      setPinInput('');
+      playOrderChime();
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  const handleLock = () => {
+    try {
+      sessionStorage.removeItem(`kds-pin::${branchSlug}`);
+    } catch {
+      // ignore
+    }
+    setUnlockedPin(null);
+    setOrders([]);
+  };
+
+  const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
+    if (!unlockedPin) return;
+    setUpdatingOrderId(orderId);
+    try {
+      await updateKitchenOrderStatus(branchSlug, unlockedPin, orderId, nextStatus);
+      await refreshOrders();
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const lanes = useMemo(() => {
+    const newOrders = orders.filter((o) => o.order.status === 'new');
+    const preparing = orders.filter((o) => o.order.status === 'preparing');
+    const ready = orders.filter((o) => o.order.status === 'ready');
+    return { newOrders, preparing, ready };
+  }, [orders]);
+
+  // PIN Lock Screen
+  if (!unlockedPin) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-900 px-4 py-10 text-white">
+        <div className="w-full max-w-sm rounded-3xl border border-slate-700 bg-slate-800 p-7 shadow-2xl">
+          <div className="flex items-center justify-between">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-600 text-white">
+              <ChefHat className="h-6 w-6" />
+            </div>
+            <Link
+              to="/"
+              className="inline-flex min-h-[40px] items-center gap-1 rounded-xl bg-slate-700 px-3 text-xs font-bold text-slate-200 hover:bg-slate-600"
+            >
+              <Home className="h-3.5 w-3.5" />
+              Home
+            </Link>
+          </div>
+
+          <h1 className="mt-5 text-2xl font-extrabold">Kitchen Display (KDS)</h1>
+          <p className="mt-1 text-sm text-slate-300">
+            Branch: <span className="font-bold text-white">{currentBranch.name}</span>
+          </p>
+
+          <form onSubmit={(e) => void handleUnlock(e)} className="mt-6 space-y-4">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-400">
+                Enter Branch PIN
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                autoFocus
+                maxLength={8}
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="1234"
+                className="w-full rounded-2xl border border-slate-600 bg-slate-900 px-4 py-3.5 text-center font-mono text-2xl font-extrabold tracking-[0.4em] text-white outline-none focus:border-rose-500"
+              />
+              {pinError && <p className="mt-2 text-xs font-semibold text-rose-400">{pinError}</p>}
+            </div>
+
+            <button
+              type="submit"
+              disabled={isVerifying || !pinInput.trim()}
+              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 px-5 text-sm font-extrabold text-white transition hover:bg-rose-700 disabled:opacity-60"
+            >
+              <Lock className="h-4 w-4" />
+              {isVerifying ? 'Checking PIN...' : 'Unlock Kitchen Screen'}
+            </button>
+          </form>
+
+          {branches.length > 1 && (
+            <div className="mt-6 border-t border-slate-700 pt-4">
+              <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Switch Branch
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {branches.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => navigate(`/kitchen/${b.slug}`)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      b.slug === branchSlug
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-slate-700 text-slate-200 hover:bg-slate-600'
+                    }`}
+                  >
+                    {b.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <p className="mt-4 text-center text-[11px] text-slate-400">
+            Demo default PIN: <span className="font-mono font-bold text-slate-200">1234</span>
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col bg-slate-950 text-white">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-20 border-b border-slate-800 bg-slate-900/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <Link
+              to="/"
+              className="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-600 text-white hover:bg-rose-700"
+            >
+              <ChefHat className="h-5 w-5" />
+            </Link>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-extrabold">{currentBranch.name} — Kitchen</h1>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    source === 'supabase'
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-amber-500/20 text-amber-300'
+                  }`}
+                >
+                  {source === 'supabase' ? 'LIVE SYNC' : 'LOCAL MODE'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-400">
+                Active Tickets: {orders.length} • New: {lanes.newOrders.length} • Preparing:{' '}
+                {lanes.preparing.length} • Ready: {lanes.ready.length}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Branch selector */}
+            {branches.length > 1 && (
+              <select
+                value={branchSlug}
+                onChange={(e) => navigate(`/kitchen/${e.target.value}`)}
+                className="min-h-[42px] rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-white outline-none"
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.slug}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {/* Language toggle */}
+            <button
+              type="button"
+              onClick={() => setLanguage(language === 'en' ? 'ml' : 'en')}
+              className="min-h-[42px] rounded-xl bg-slate-800 px-3 text-xs font-bold text-slate-200 hover:bg-slate-700"
+            >
+              {language === 'en' ? 'EN / മലയാളം' : 'മലയാളം / EN'}
+            </button>
+
+            {/* Sound toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) playOrderChime();
+              }}
+              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition ${
+                soundEnabled
+                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+              }`}
+            >
+              {soundEnabled ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
+              {soundEnabled ? 'Sound On' : 'Muted'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => playOrderChime()}
+              title="Test alert chime"
+              className="flex h-[42px] w-[42px] items-center justify-center rounded-xl bg-slate-800 text-slate-200 hover:bg-slate-700"
+            >
+              <Volume2 className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void refreshOrders()}
+              title="Refresh orders"
+              className="flex h-[42px] w-[42px] items-center justify-center rounded-xl bg-slate-800 text-slate-200 hover:bg-slate-700"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLock}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-slate-800 px-3 text-xs font-bold text-slate-300 hover:bg-slate-700"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Lock
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* 3-Lane Live Board */}
+      <main className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-3">
+        {[
+          {
+            title: 'New Orders',
+            count: lanes.newOrders.length,
+            accent: 'border-rose-500/40 bg-rose-500/10 text-rose-300',
+            dot: 'bg-rose-500',
+            entries: lanes.newOrders,
+          },
+          {
+            title: 'Preparing',
+            count: lanes.preparing.length,
+            accent: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
+            dot: 'bg-sky-500',
+            entries: lanes.preparing,
+          },
+          {
+            title: 'Ready for Pickup',
+            count: lanes.ready.length,
+            accent: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
+            dot: 'bg-emerald-500',
+            entries: lanes.ready,
+          },
+        ].map((lane) => (
+          <section
+            key={lane.title}
+            className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/60"
+          >
+            <div className={`flex items-center justify-between rounded-t-2xl border-b px-4 py-3 ${lane.accent}`}>
+              <div className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wide">
+                <span className={`h-2.5 w-2.5 rounded-full ${lane.dot}`} />
+                {lane.title}
+              </div>
+              <span className="rounded-full bg-slate-950/50 px-2.5 py-0.5 text-xs font-extrabold">
+                {lane.count}
+              </span>
+            </div>
+
+            <div className="flex-1 space-y-3 p-3">
+              {lane.entries.length === 0 ? (
+                <div className="flex h-36 items-center justify-center rounded-xl border border-dashed border-slate-800 text-xs font-semibold text-slate-500">
+                  No tickets here
+                </div>
+              ) : (
+                lane.entries.map(({ order, items }) => {
+                  const elapsed = formatElapsed(order.created_at, nowMs);
+                  const isBusy = updatingOrderId === order.id;
+                  const timerColor =
+                    elapsed.minutes >= 10
+                      ? 'bg-rose-500/20 text-rose-300'
+                      : elapsed.minutes >= 5
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'bg-slate-800 text-slate-300';
+
+                  const cardBorder =
+                    order.status === 'new'
+                      ? 'border-rose-500/60'
+                      : order.status === 'preparing'
+                        ? 'border-sky-500/50'
+                        : 'border-emerald-500/60';
+
+                  return (
+                    <article
+                      key={order.id}
+                      className={`rounded-2xl border-2 bg-slate-900 p-4 shadow-lg ${cardBorder}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-3xl font-extrabold tracking-tight text-amber-300">
+                            {formatToken(order.token_number)}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 py-0.5 text-[11px] font-bold text-slate-200">
+                              {order.order_type === 'dine_in' ? (
+                                <UtensilsCrossed className="h-3 w-3" />
+                              ) : (
+                                <ShoppingBag className="h-3 w-3" />
+                              )}
+                              {order.order_type === 'dine_in' ? 'Dine-In' : 'Takeaway'}
+                            </span>
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
+                                order.payment_status === 'paid'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-amber-500/20 text-amber-300'
+                              }`}
+                            >
+                              {order.payment_status === 'paid' ? 'PAID' : 'UNPAID'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-xs font-extrabold ${timerColor}`}
+                        >
+                          <Clock className="h-3.5 w-3.5" />
+                          {elapsed.text}
+                        </div>
+                      </div>
+
+                      <ul className="mt-4 space-y-2 border-t border-slate-800 pt-3">
+                        {items.map((item) => (
+                          <li
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 text-sm"
+                          >
+                            <span className="font-bold text-white">
+                              <span className="mr-2 inline-flex h-6 min-w-[24px] items-center justify-center rounded-md bg-slate-800 px-1.5 text-xs font-extrabold text-amber-300">
+                                {item.quantity}×
+                              </span>
+                              {localize(language, item.item_name_en, item.item_name_ml)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      {order.notes && (
+                        <p className="mt-3 rounded-lg bg-slate-800/70 px-2.5 py-1.5 text-[11px] text-amber-200">
+                          {order.notes}
+                        </p>
+                      )}
+
+                      <div className="mt-4 flex gap-2">
+                        {order.status === 'new' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleStatusChange(order.id, 'preparing')}
+                            className="flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 text-sm font-extrabold text-white transition hover:bg-sky-500 disabled:opacity-50"
+                          >
+                            <Flame className="h-4 w-4" />
+                            Start Preparing
+                          </button>
+                        )}
+                        {order.status === 'preparing' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleStatusChange(order.id, 'ready')}
+                            className="flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-extrabold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-4 w-4" />
+                            Mark Ready
+                          </button>
+                        )}
+                        {order.status === 'ready' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleStatusChange(order.id, 'completed')}
+                            className="flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-700 px-4 text-sm font-extrabold text-white transition hover:bg-slate-600 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-4 w-4" />
+                            Complete
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          title="Cancel ticket"
+                          onClick={() => void handleStatusChange(order.id, 'cancelled')}
+                          className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-xl bg-slate-800 text-slate-400 transition hover:bg-rose-900/60 hover:text-rose-300 disabled:opacity-50"
+                        >
+                          <XCircle className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        ))}
+      </main>
+    </div>
+  );
+}

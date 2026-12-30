@@ -48,10 +48,10 @@ Designed for regional QSR chains (10–100 branches) to run on Android phones, t
 ## Milestones
 - [x] **Milestone 1:** Project scaffold (Vite + React + TS + Tailwind + Zustand + Supabase client) & `supabase/schema.sql` with RLS and seed data
 - [x] **Milestone 2:** `/kiosk/:branchSlug` (Attract screen, EN/ML toggle, Menu grid, Cart, Upsell modal, Mock UPI QR & Pay at Counter, offline cache, 58mm PDF receipt)
-- [ ] **Milestone 3:** `/kitchen/:branchSlug` (Realtime KDS, sound alert, status updates)
-- [ ] **Milestone 4:** `src/utils/printer.ts` (PDF/print default + Web Bluetooth 58mm ESC/POS + PIN-protected Kiosk Settings modal)
-- [ ] **Milestone 5:** Supabase Edge Functions for Razorpay Dynamic UPI QR & webhook verification
-- [ ] **Milestone 6:** `/admin` dashboard (Menu CRUD, image uploads, branch stock toggles, daily analytics)
+- [x] **Milestone 3:** `/kitchen/:branchSlug` (PIN unlock, live sync + Realtime, Web Audio alert chime, elapsed timers, status workflow)
+- [x] **Milestone 4:** `src/utils/printer.ts` (PDF/print default + Web Bluetooth 58mm ESC/POS + 5-tap PIN-protected Kiosk Settings modal)
+- [x] **Milestone 5:** Supabase Edge Functions (`create-upi-qr` & `razorpay-webhook`) for Razorpay Dynamic UPI QR (`DEMO_MODE=true` toggle)
+- [x] **Milestone 6:** `/login` & `/admin` dashboard (Analytics, branch stock toggles, global menu CRUD, image uploads, upsell pairing, branch manager)
 
 ## Security Notes
 - Row Level Security (RLS) is enabled on every table.

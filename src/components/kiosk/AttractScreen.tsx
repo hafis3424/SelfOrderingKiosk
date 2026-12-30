@@ -13,6 +13,7 @@ interface AttractScreenProps {
   onOrderTypeChange: (type: OrderType) => void;
   onStartOrder: () => void;
   onSwitchBranch: (slug: string) => void;
+  onLogoTap: () => void;
 }
 
 export function AttractScreen({
@@ -26,6 +27,7 @@ export function AttractScreen({
   onOrderTypeChange,
   onStartOrder,
   onSwitchBranch,
+  onLogoTap,
 }: AttractScreenProps) {
   const t = KIOSK_TRANSLATIONS[language];
 
@@ -37,7 +39,12 @@ export function AttractScreen({
 
       {/* Top Bar */}
       <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-5 py-5 sm:px-8">
-        <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onLogoTap}
+          title="Tap 5 times for Kiosk Settings"
+          className="flex items-center gap-3 text-left active:scale-95 transition"
+        >
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-rose-600 shadow-lg">
             <UtensilsCrossed className="h-6 w-6" />
           </div>
@@ -48,7 +55,7 @@ export function AttractScreen({
               {branch.name}
             </div>
           </div>
-        </div>
+        </button>
 
         <div className="flex items-center gap-2">
           {isOffline && (

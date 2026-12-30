@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { AttractScreen } from '../components/kiosk/AttractScreen';
 import { CartDrawer } from '../components/kiosk/CartDrawer';
 import { CheckoutModal } from '../components/kiosk/CheckoutModal';
 import { ConfirmationScreen } from '../components/kiosk/ConfirmationScreen';
+import { KioskSettingsModal } from '../components/kiosk/KioskSettingsModal';
 import { MenuBrowser } from '../components/kiosk/MenuBrowser';
 import { UpsellModal } from '../components/kiosk/UpsellModal';
 import { APP_CONFIG } from '../lib/supabase';
@@ -59,6 +60,24 @@ export function KioskPage() {
     queuedOffline: boolean;
   } | null>(null);
   const [activeIdempotencyKey, setActiveIdempotencyKey] = useState('');
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const logoTapCountRef = useRef(0);
+  const logoTapTimerRef = useRef<number | null>(null);
+
+  const handleLogoTap = useCallback(() => {
+    logoTapCountRef.current += 1;
+    if (logoTapTimerRef.current) {
+      window.clearTimeout(logoTapTimerRef.current);
+    }
+    if (logoTapCountRef.current >= 5) {
+      logoTapCountRef.current = 0;
+      setIsSettingsOpen(true);
+      return;
+    }
+    logoTapTimerRef.current = window.setTimeout(() => {
+      logoTapCountRef.current = 0;
+    }, 3000);
+  }, []);
 
   // Load branch menu (Supabase -> cache -> mock)
   useEffect(() => {
@@ -240,18 +259,29 @@ export function KioskPage() {
 
   if (step === 'attract') {
     return (
-      <AttractScreen
-        brand={menuData.brand}
-        branch={menuData.branch}
-        allBranches={menuData.allBranches}
-        language={language}
-        orderType={orderType}
-        isOffline={isOffline}
-        onLanguageChange={setLanguage}
-        onOrderTypeChange={setOrderType}
-        onStartOrder={() => setStep('menu')}
-        onSwitchBranch={handleSwitchBranch}
-      />
+      <>
+        <AttractScreen
+          brand={menuData.brand}
+          branch={menuData.branch}
+          allBranches={menuData.allBranches}
+          language={language}
+          orderType={orderType}
+          isOffline={isOffline}
+          onLanguageChange={setLanguage}
+          onOrderTypeChange={setOrderType}
+          onStartOrder={() => setStep('menu')}
+          onSwitchBranch={handleSwitchBranch}
+          onLogoTap={handleLogoTap}
+        />
+        <KioskSettingsModal
+          isOpen={isSettingsOpen}
+          brand={menuData.brand}
+          branch={menuData.branch}
+          allBranches={menuData.allBranches}
+          onSwitchBranch={handleSwitchBranch}
+          onClose={() => setIsSettingsOpen(false)}
+        />
+      </>
     );
   }
 
@@ -278,6 +308,7 @@ export function KioskPage() {
         onDecrementItem={decrementItem}
         onOpenCart={() => setIsCartOpen(true)}
         onBackHome={() => setStep('attract')}
+        onLogoTap={handleLogoTap}
       />
 
       <CartDrawer
@@ -318,6 +349,15 @@ export function KioskPage() {
         onPayCounter={() => void placeOrder('counter', 'pending')}
         onPayUpiConfirmed={() => void placeOrder('upi', 'paid')}
         onClose={() => setIsCheckoutOpen(false)}
+      />
+
+      <KioskSettingsModal
+        isOpen={isSettingsOpen}
+        brand={menuData.brand}
+        branch={menuData.branch}
+        allBranches={menuData.allBranches}
+        onSwitchBranch={handleSwitchBranch}
+        onClose={() => setIsSettingsOpen(false)}
       />
     </>
   );

@@ -1,4 +1,4 @@
-import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import {
   ChefHat,
   CheckCircle2,
@@ -11,7 +11,10 @@ import {
 } from 'lucide-react';
 import { DEMO_BRANCHES } from './data/mockSeed';
 import { APP_CONFIG, isSupabaseConfigured } from './lib/supabase';
+import { AdminPage } from './pages/AdminPage';
 import { KioskPage } from './pages/KioskPage';
+import { KitchenPage } from './pages/KitchenPage';
+import { LoginPage } from './pages/LoginPage';
 import { useSettingsStore } from './store/useSettingsStore';
 
 function HomeView() {
@@ -21,29 +24,29 @@ function HomeView() {
     {
       title: 'Customer Kiosk',
       route: `/kiosk/${defaultBranchSlug}`,
-      milestone: 'Ready (M2)',
-      description: 'Bilingual EN / മലയാളം touch ordering, upsells, UPI QR & Pay at Counter.',
+      badge: 'Ready',
+      description: 'Bilingual EN / മലയാളം touch ordering, upsells, UPI QR, PDF/BT receipts & 5-tap settings.',
       icon: Store,
     },
     {
       title: 'Kitchen Display (KDS)',
       route: `/kitchen/${defaultBranchSlug}`,
-      milestone: 'Milestone 3',
-      description: 'Live Supabase Realtime order board, chime alerts, and status workflow.',
+      badge: 'Ready',
+      description: 'PIN-protected live order board, chime alerts, elapsed timers, and 1-tap status workflow.',
       icon: ChefHat,
     },
     {
       title: 'HQ & Branch Admin',
-      route: '/admin',
-      milestone: 'Milestone 6',
-      description: 'Global menu CRUD, image uploads, branch stock toggles, and analytics.',
+      route: '/admin?demo=true',
+      badge: 'Ready',
+      description: 'Analytics, branch stock toggles, global menu CRUD, image uploads, and branch setup.',
       icon: LayoutDashboard,
     },
     {
       title: 'Staff Login',
       route: '/login',
-      milestone: 'Milestone 6',
-      description: 'Supabase Auth email & password access for managers and HQ admins.',
+      badge: 'Ready',
+      description: 'Supabase Auth email & password access for super_admin and branch_manager roles.',
       icon: Lock,
     },
   ];
@@ -53,7 +56,7 @@ function HomeView() {
       <div className="mb-8 flex flex-wrap items-center gap-3">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
           <CheckCircle2 className="h-3.5 w-3.5" />
-          Milestone 2 Ready
+          All 6 Milestones Built
         </span>
         <span
           className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${
@@ -80,13 +83,13 @@ function HomeView() {
         Self-Ordering Kiosk SaaS
       </h1>
       <p className="mt-3 max-w-2xl text-base text-slate-600">
-        Foundation scaffolded with Vite, React, TypeScript, Tailwind CSS, Zustand, PWA support,
-        and Supabase PostgreSQL schema (<code className="rounded bg-slate-100 px-1.5 py-0.5 text-sm">supabase/schema.sql</code>).
-        Choose a route placeholder below.
+        Multi-branch QSR Self-Ordering Kiosk, Kitchen Display System (KDS), PDF/ESC-POS thermal
+        printing, Razorpay Edge Functions, and HQ Admin Dashboard. Open two tabs side by side to
+        test Kiosk → Kitchen live!
       </p>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2">
-        {modules.map(({ title, route, milestone, description, icon: Icon }) => (
+        {modules.map(({ title, route, badge, description, icon: Icon }) => (
           <Link
             key={route}
             to={route}
@@ -96,8 +99,8 @@ function HomeView() {
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-50 text-rose-600 transition group-hover:bg-rose-600 group-hover:text-white">
                 <Icon className="h-5 w-5" />
               </div>
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-                {milestone}
+              <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
+                {badge}
               </span>
             </div>
             <h2 className="mt-4 text-lg font-bold text-slate-900">{title}</h2>
@@ -111,52 +114,33 @@ function HomeView() {
       <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
           <MapPin className="h-4 w-4 text-rose-600" />
-          Launch Kiosk by Branch (Multi-Chain Demo)
+          Quick Launch by Branch (Demo Default PIN: 1234)
         </div>
-        <div className="mt-3 flex flex-wrap gap-2.5">
+        <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
           {DEMO_BRANCHES.map((branch) => (
-            <Link
+            <div
               key={branch.id}
-              to={`/kiosk/${branch.slug}`}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-rose-50 px-4 text-sm font-bold text-rose-700 ring-1 ring-rose-200 transition hover:bg-rose-600 hover:text-white"
+              className="rounded-xl border border-slate-200 bg-slate-50 p-3"
             >
-              <span>{branch.name}</span>
-              <span className="font-mono text-xs opacity-75">/{branch.slug}</span>
-            </Link>
+              <div className="text-sm font-extrabold text-slate-900">{branch.name}</div>
+              <div className="mt-2 flex gap-2">
+                <Link
+                  to={`/kiosk/${branch.slug}`}
+                  className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                >
+                  Kiosk
+                </Link>
+                <Link
+                  to={`/kitchen/${branch.slug}`}
+                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
+                >
+                  Kitchen
+                </Link>
+              </div>
+            </div>
           ))}
         </div>
       </div>
-    </main>
-  );
-}
-
-function PlaceholderRoute({
-  title,
-  milestone,
-  description,
-}: {
-  title: string;
-  milestone: string;
-  description: string;
-}) {
-  const { branchSlug } = useParams();
-
-  return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col items-center justify-center px-6 text-center">
-      <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 ring-1 ring-rose-200">
-        Scheduled for {milestone}
-      </span>
-      <h1 className="mt-4 text-2xl font-extrabold text-slate-900">{title}</h1>
-      {branchSlug && (
-        <p className="mt-1 font-mono text-sm text-slate-500">branch: {branchSlug}</p>
-      )}
-      <p className="mt-3 text-sm text-slate-600">{description}</p>
-      <Link
-        to="/"
-        className="mt-6 inline-flex min-h-[48px] items-center rounded-xl bg-rose-600 px-6 text-sm font-semibold text-white transition hover:bg-rose-700"
-      >
-        Back to Overview
-      </Link>
     </main>
   );
 }
@@ -166,36 +150,9 @@ export default function App() {
     <Routes>
       <Route path="/" element={<HomeView />} />
       <Route path="/kiosk/:branchSlug" element={<KioskPage />} />
-      <Route
-        path="/kitchen/:branchSlug"
-        element={
-          <PlaceholderRoute
-            title="Kitchen Display System"
-            milestone="Milestone 3"
-            description="Realtime order cards, audible new-order alert chime, and one-tap status progression will be built here."
-          />
-        }
-      />
-      <Route
-        path="/admin"
-        element={
-          <PlaceholderRoute
-            title="HQ & Branch Admin Dashboard"
-            milestone="Milestone 6"
-            description="Global catalog CRUD, Supabase Storage photo uploads, branch stock toggles, and daily sales analytics will be built here."
-          />
-        }
-      />
-      <Route
-        path="/login"
-        element={
-          <PlaceholderRoute
-            title="Staff Login"
-            milestone="Milestone 6"
-            description="Supabase Auth email/password login for super_admin and branch_manager roles will be built here."
-          />
-        }
-      />
+      <Route path="/kitchen/:branchSlug" element={<KitchenPage />} />
+      <Route path="/admin" element={<AdminPage />} />
+      <Route path="/login" element={<LoginPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
