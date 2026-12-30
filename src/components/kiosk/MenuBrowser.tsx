@@ -81,17 +81,18 @@ export function MenuBrowser({
   }
 
   return (
-    <div className="no-print flex min-h-screen flex-col bg-slate-50">
+    <div className="no-print flex min-h-dvh flex-col overflow-x-clip bg-slate-50">
       {/* Sticky Top Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
+        <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
           {/* Brand + Home */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={onBackHome}
               title={t.switchToStart}
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white shadow-sm transition hover:bg-rose-700"
+              aria-label={t.switchToStart}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white shadow-sm transition hover:bg-rose-700 sm:h-12 sm:w-12"
             >
               <Home className="h-5 w-5" />
             </button>
@@ -100,14 +101,16 @@ export function MenuBrowser({
                 type="button"
                 onClick={onLogoTap}
                 title="Tap 5 times for Kiosk Settings"
-                className="truncate text-left text-base font-extrabold text-slate-900 sm:text-lg"
+                className="block max-w-[160px] truncate text-left text-base font-extrabold text-slate-900 sm:max-w-none sm:text-lg"
               >
                 {brand.name}
               </button>
-              <div className="flex items-center gap-2 text-xs text-slate-500">
-                <span className="truncate font-medium">{branch.name}</span>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                <span className="max-w-[130px] truncate font-medium sm:max-w-none">
+                  {branch.name}
+                </span>
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                     isOffline
                       ? 'bg-amber-100 text-amber-800'
                       : 'bg-emerald-50 text-emerald-700'
@@ -118,7 +121,9 @@ export function MenuBrowser({
                   ) : (
                     <Wifi className="h-3 w-3" />
                   )}
-                  {isOffline ? t.offlineBadge : t.onlineBadge}
+                  <span className="hidden sm:inline">
+                    {isOffline ? t.offlineBadge : t.onlineBadge}
+                  </span>
                 </span>
                 {queuedCount > 0 && (
                   <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-semibold text-orange-800">
@@ -189,10 +194,11 @@ export function MenuBrowser({
             <button
               type="button"
               onClick={onOpenCart}
-              className="relative inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white shadow-sm transition hover:bg-rose-700"
+              aria-label={t.viewCart}
+              className="relative inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-rose-600 px-3 text-sm font-bold text-white shadow-sm transition hover:bg-rose-700 sm:min-h-[48px] sm:px-4"
             >
-              <ShoppingCart className="h-5 w-5" />
-              <span className="hidden md:inline">{t.viewCart}</span>
+              <ShoppingCart className="h-5 w-5 shrink-0" />
+              <span className="hidden lg:inline">{t.viewCart}</span>
               <span className="rounded-full bg-white px-2 py-0.5 text-xs font-extrabold text-rose-700">
                 {cartCount}
               </span>
@@ -208,7 +214,7 @@ export function MenuBrowser({
         )}
 
         {/* Horizontal Category Bar (Mobile only) */}
-        <div className="flex gap-2 overflow-x-auto border-t border-slate-100 px-3 py-2 md:hidden">
+        <div className="no-scrollbar flex gap-2 overflow-x-auto border-t border-slate-100 px-3 py-2 md:hidden">
           <button
             type="button"
             onClick={() => onSelectCategory('all')}
@@ -238,9 +244,9 @@ export function MenuBrowser({
       </header>
 
       {/* Main Content Area: Left Sidebar + Responsive Grid */}
-      <div className="mx-auto flex w-full max-w-7xl flex-1 gap-5 px-3 py-4 pb-28 sm:px-5 md:pb-8">
+      <div className="mx-auto flex w-full max-w-[1600px] flex-1 gap-4 px-3 py-4 pb-28 sm:px-5 lg:gap-6 md:pb-8">
         {/* Left Category Sidebar (Tablet & Commercial Kiosk) */}
-        <aside className="hidden w-52 shrink-0 md:block lg:w-60">
+        <aside className="hidden w-48 shrink-0 md:block lg:w-56 xl:w-64">
           <div className="sticky top-24 space-y-1.5 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs">
             <button
               type="button"
@@ -270,9 +276,9 @@ export function MenuBrowser({
           </div>
         </aside>
 
-        {/* Product Grid */}
+        {/* Product Grid — scales smoothly from 360px phone to 1920px POS & 1080x1920 vertical kiosk */}
         <section className="min-w-0 flex-1">
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {filteredItems.map((item) => {
               const soldOut = unavailableItemIds.has(item.id);
               const qty = qtyById.get(item.id) ?? 0;
@@ -376,9 +382,9 @@ export function MenuBrowser({
         </section>
       </div>
 
-      {/* Floating Mobile Cart Bar */}
+      {/* Floating Cart Bar (Phone + Tablet/Portrait Kiosk) */}
       {cartCount > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 p-3 shadow-2xl backdrop-blur-md md:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 p-3 shadow-2xl backdrop-blur-md lg:hidden">
           <button
             type="button"
             onClick={onOpenCart}

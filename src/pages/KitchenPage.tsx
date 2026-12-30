@@ -293,7 +293,7 @@ export function KitchenPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-white">
+    <div className="flex min-h-dvh flex-col overflow-x-clip bg-slate-950 text-white">
       {/* Top Bar */}
       <header className="sticky top-0 z-20 border-b border-slate-800 bg-slate-900/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -305,10 +305,10 @@ export function KitchenPage() {
               <ChefHat className="h-5 w-5" />
             </Link>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-extrabold">{currentBranch.name} — Kitchen</h1>
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                     source === 'supabase'
                       ? 'bg-emerald-500/20 text-emerald-300'
                       : 'bg-amber-500/20 text-amber-300'
@@ -317,9 +317,11 @@ export function KitchenPage() {
                   {source === 'supabase' ? 'LIVE SYNC' : 'LOCAL MODE'}
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
-                Active Tickets: {orders.length} • New: {lanes.newOrders.length} • Preparing:{' '}
-                {lanes.preparing.length} • Ready: {lanes.ready.length}
+              <p className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-slate-400">
+                <span className="whitespace-nowrap">Active: {orders.length}</span>
+                <span className="whitespace-nowrap">New: {lanes.newOrders.length}</span>
+                <span className="whitespace-nowrap">Preparing: {lanes.preparing.length}</span>
+                <span className="whitespace-nowrap">Ready: {lanes.ready.length}</span>
               </p>
             </div>
           </div>
@@ -397,8 +399,8 @@ export function KitchenPage() {
         </div>
       </header>
 
-      {/* 3-Lane Live Board */}
-      <main className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-3">
+      {/* 3-Lane Live Board — stacks on phone/portrait, 2-col on tablet, 3-col on desktop/POS */}
+      <main className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 gap-4 p-3 sm:p-4 md:grid-cols-2 lg:grid-cols-3">
         {[
           {
             title: 'New Orders',
@@ -419,12 +421,15 @@ export function KitchenPage() {
             count: lanes.ready.length,
             accent: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
             dot: 'bg-emerald-500',
+            spanClass: 'md:col-span-2 lg:col-span-1',
             entries: lanes.ready,
           },
         ].map((lane) => (
           <section
             key={lane.title}
-            className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/60"
+            className={`flex flex-col rounded-2xl border border-slate-800 bg-slate-900/60 ${
+              'spanClass' in lane ? lane.spanClass : ''
+            }`}
           >
             <div className={`flex items-center justify-between rounded-t-2xl border-b px-4 py-3 ${lane.accent}`}>
               <div className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wide">

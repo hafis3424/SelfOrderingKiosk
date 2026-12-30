@@ -361,7 +361,7 @@ export function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-dvh overflow-x-clip bg-slate-50">
       {/* Header */}
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -373,12 +373,12 @@ export function AdminPage() {
               <Home className="h-5 w-5" />
             </Link>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-extrabold text-slate-900">
                   {data.brand.name} Admin
                 </h1>
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                     data.mode === 'supabase'
                       ? 'bg-emerald-100 text-emerald-800'
                       : 'bg-amber-100 text-amber-800'
@@ -704,15 +704,15 @@ export function AdminPage() {
                       is_active: true,
                     })
                   }
-                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-xs font-extrabold text-white hover:bg-rose-700"
+                  className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-rose-600 px-4 text-xs font-extrabold text-white hover:bg-rose-700"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4 shrink-0" />
                   Add Menu Item
                 </button>
               </div>
 
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-left text-sm">
+                <table className="w-full min-w-[640px] text-left text-sm">
                   <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
                     <tr>
                       <th className="py-2.5 pr-3">Item</th>
@@ -757,7 +757,7 @@ export function AdminPage() {
                           <td className="py-3 pr-3">
                             <div className="flex flex-wrap gap-1">
                               <span
-                                className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                className={`whitespace-nowrap rounded-md px-2 py-0.5 text-[10px] font-bold ${
                                   item.is_veg
                                     ? 'bg-emerald-100 text-emerald-700'
                                     : 'bg-rose-100 text-rose-700'
@@ -766,12 +766,12 @@ export function AdminPage() {
                                 {item.is_veg ? 'VEG' : 'NON-VEG'}
                               </span>
                               {item.is_combo && (
-                                <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                <span className="whitespace-nowrap rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                                   COMBO
                                 </span>
                               )}
                               {item.upsell_item_ids.length > 0 && (
-                                <span className="rounded-md bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                                <span className="whitespace-nowrap rounded-md bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-700">
                                   +{item.upsell_item_ids.length} upsells
                                 </span>
                               )}

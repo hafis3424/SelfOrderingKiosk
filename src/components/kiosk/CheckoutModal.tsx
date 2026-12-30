@@ -77,8 +77,8 @@ export function CheckoutModal({
   const isExpired = step === 'upi' && secondsLeft === 0;
 
   return (
-    <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg overflow-hidden rounded-3xl bg-white shadow-2xl">
+    <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-xs sm:p-4">
+      <div className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex items-center gap-2.5">
@@ -114,7 +114,7 @@ export function CheckoutModal({
         </div>
 
         {/* Body */}
-        <div className="p-6">
+        <div className="overflow-y-auto p-5 sm:p-6">
           {isSubmitting ? (
             <div className="flex flex-col items-center justify-center py-10 text-center">
               <Loader2 className="h-12 w-12 animate-spin text-rose-600" />

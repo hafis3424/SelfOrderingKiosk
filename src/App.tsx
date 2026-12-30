@@ -52,6 +52,7 @@ function SetupHubView() {
   const [isPairing, setIsPairing] = useState(false);
 
   useEffect(() => {
+    document.title = 'Self-Ordering Kiosk SaaS';
     void loadPublicBranches().then((loaded) => {
       if (loaded.length > 0) setBranches(loaded);
     });
@@ -163,7 +164,7 @@ function SetupHubView() {
 
         <form
           onSubmit={(e) => void handlePairTerminal(e)}
-          className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-4"
+          className="mt-5 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-4"
         >
           <div>
             <label
@@ -207,9 +208,9 @@ function SetupHubView() {
           <div>
             <label
               htmlFor="pair-pin"
-              className="mb-1 block text-xs font-bold uppercase text-slate-500"
+              className="mb-1 block whitespace-nowrap text-xs font-bold uppercase text-slate-500"
             >
-              Branch PIN (demo: 1234)
+              Branch PIN
             </label>
             <input
               id="pair-pin"

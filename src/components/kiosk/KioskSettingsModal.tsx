@@ -132,8 +132,8 @@ export function KioskSettingsModal({
 
   return (
     <>
-      <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-xs">
-        <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+      <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs sm:p-4">
+        <div className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
           <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
             <div className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
@@ -153,7 +153,7 @@ export function KioskSettingsModal({
             </button>
           </div>
 
-          <div className="p-5">
+          <div className="overflow-y-auto p-5">
             {!unlocked ? (
               <form onSubmit={(e) => void handleVerifyPin(e)} className="space-y-4">
                 <div className="text-center">

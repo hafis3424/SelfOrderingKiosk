@@ -24,6 +24,15 @@
   }
 }
 
+/* Hide scrollbars on horizontal touch pill bars while keeping swipe scrolling */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 /* Hide receipt on screen; show only 58mm thermal layout when printing / saving PDF */
 .print-receipt {
   display: none;
