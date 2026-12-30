@@ -1875,13 +1875,18 @@ values ('USER_UUID', 'owner@example.com', 'Name', 'super_admin',
               onChange={(e) => setEditingBranch({ ...editingBranch, address: e.target.value })}
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-rose-500"
             />
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                placeholder="Branch UPI ID"
-                value={editingBranch.upi_id ?? ''}
-                onChange={(e) => setEditingBranch({ ...editingBranch, upi_id: e.target.value })}
-                className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-rose-500"
-              />
+            <div className="grid grid-cols-2 items-end gap-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-500">
+                  Branch UPI ID
+                </label>
+                <input
+                  placeholder="outlet@upi"
+                  value={editingBranch.upi_id ?? ''}
+                  onChange={(e) => setEditingBranch({ ...editingBranch, upi_id: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm outline-none focus:border-rose-500"
+                />
+              </div>
               <div>
                 <div className="mb-1 flex items-center justify-between text-[11px]">
                   <span className="font-bold text-slate-500">4-digit PIN</span>
