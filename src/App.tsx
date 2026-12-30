@@ -161,6 +161,11 @@ function SetupHubView() {
         void enterFullscreen();
         navigate(`/kiosk/${selectedBranchSlug}`, { replace: true });
       } else {
+        try {
+          sessionStorage.setItem(`kds-pin::${selectedBranchSlug}`, pin.trim());
+        } catch {
+          // ignore storage restrictions
+        }
         navigate(`/kitchen/${selectedBranchSlug}`, { replace: true });
       }
     } finally {
