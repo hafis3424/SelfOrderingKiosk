@@ -1,12 +1,12 @@
-# ==============================================================================
-# Multi-Branch Self-Ordering Kiosk SaaS — Supabase Schema, RLS, RPCs & Seed Data
-# ==============================================================================
-# Safe to run on a fresh Supabase PostgreSQL project (idempotent seed data).
-# NOTE:
-# - Default kiosk_pin in seed data is '1234' (CHANGE immediately in production).
-# - Seed brand ("Demo QSR") is a neutral placeholder; replace via Admin or SQL.
-# - Never commit real UPI IDs, API keys, or service-role credentials.
-# ==============================================================================
+-- ==============================================================================
+-- Multi-Branch Self-Ordering Kiosk SaaS — Supabase Schema, RLS, RPCs & Seed Data
+-- ==============================================================================
+-- Safe to run on a fresh Supabase PostgreSQL project (idempotent seed data).
+-- NOTE:
+-- - Default kiosk_pin in seed data is '1234' (CHANGE immediately in production).
+-- - Seed brand ("Demo QSR") is a neutral placeholder; replace via Admin or SQL.
+-- - Never commit real UPI IDs, API keys, or service-role credentials.
+-- ==============================================================================
 
 create extension if not exists pgcrypto;
 
