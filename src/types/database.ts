@@ -2,7 +2,11 @@ export type Language = 'en' | 'ml';
 
 export type PrinterMode = 'pdf' | 'bluetooth';
 
-export type UserRole = 'super_admin' | 'branch_manager';
+export type UserRole = 'platform_admin' | 'super_admin' | 'branch_manager';
+
+export type SubscriptionPlan = 'trial' | 'starter' | 'growth' | 'enterprise';
+
+export type SubscriptionStatus = 'trial' | 'active' | 'past_due' | 'suspended';
 
 export type OrderType = 'dine_in' | 'takeaway';
 
@@ -18,6 +22,13 @@ export interface Brand {
   slug: string;
   logo_url: string | null;
   primary_color: string;
+  subscription_plan?: SubscriptionPlan;
+  monthly_fee_inr?: number;
+  subscription_status?: SubscriptionStatus;
+  max_branches?: number;
+  trial_ends_at?: string | null;
+  next_billing_date?: string | null;
+  owner_contact_email?: string | null;
   created_at: string;
 }
 
@@ -28,6 +39,7 @@ export interface Branch {
   slug: string;
   address: string | null;
   is_active: boolean;
+  last_heartbeat_at?: string | null;
   created_at: string;
 }
 
@@ -70,9 +82,32 @@ export interface Profile {
   email: string | null;
   full_name: string | null;
   role: UserRole;
-  brand_id: string;
+  brand_id: string | null;
   branch_id: string | null;
   created_at: string;
+}
+
+export interface PlatformBrandMetrics {
+  brand: Brand;
+  branch_count: number;
+  active_branch_count: number;
+  online_kiosk_count: number;
+  menu_item_count: number;
+  today_orders: number;
+  orders_30d: number;
+  revenue_30d: number;
+  last_seen_at: string | null;
+}
+
+export interface PlatformKioskStatus {
+  branch_id: string;
+  brand_id: string;
+  brand_name: string;
+  branch_name: string;
+  slug: string;
+  is_active: boolean;
+  last_heartbeat_at: string | null;
+  today_orders: number;
 }
 
 export interface Order {

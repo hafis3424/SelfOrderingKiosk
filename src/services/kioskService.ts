@@ -324,6 +324,15 @@ export async function flushOfflineOrderQueue(): Promise<number> {
   return synced;
 }
 
+export async function sendKioskHeartbeat(branchSlug: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || !navigator.onLine) return;
+  try {
+    await supabase.rpc('record_kiosk_heartbeat', { p_branch_slug: branchSlug });
+  } catch {
+    // Ignore cleanly before platform_migration.sql is applied
+  }
+}
+
 export function buildDemoUpiUri(params: {
   branchSlug: string;
   brandName: string;

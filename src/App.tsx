@@ -9,6 +9,7 @@ import {
   MapPin,
   MonitorCheck,
   Printer,
+  ShieldCheck,
   Store,
 } from 'lucide-react';
 import { DEMO_BRANCHES } from './data/mockSeed';
@@ -17,6 +18,7 @@ import { AdminPage } from './pages/AdminPage';
 import { KioskPage } from './pages/KioskPage';
 import { KitchenPage } from './pages/KitchenPage';
 import { LoginPage } from './pages/LoginPage';
+import { PlatformPage } from './pages/PlatformPage';
 import { loadPublicBranches, verifyBranchPin } from './services/kitchenService';
 import type { Branch } from './types/database';
 import {
@@ -104,10 +106,17 @@ function SetupHubView() {
       icon: LayoutDashboard,
     },
     {
+      title: 'Platform Owner Console',
+      route: '/platform?demo=true',
+      badge: 'SaaS HQ',
+      description: 'Manage ALL customer brands, monthly plans/MRR, kiosk uptime heartbeats & billing.',
+      icon: ShieldCheck,
+    },
+    {
       title: 'Staff Login',
       route: '/login',
       badge: 'Auth',
-      description: 'Supabase Auth email & password access for super_admin and branch_manager roles.',
+      description: 'Supabase Auth login for platform_admin, super_admin, and branch_manager roles.',
       icon: Lock,
     },
   ];
@@ -305,6 +314,7 @@ export default function App() {
       <Route path="/kiosk/:branchSlug" element={<KioskPage />} />
       <Route path="/kitchen/:branchSlug" element={<KitchenPage />} />
       <Route path="/admin" element={<AdminPage />} />
+      <Route path="/platform" element={<PlatformPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -71,7 +71,7 @@ export async function getCurrentStaffProfile(): Promise<Profile | null> {
 export async function loadAdminData(profile: Profile | null): Promise<AdminDataSnapshot> {
   const localToday = useCartStore.getState().localOrders;
 
-  if (!profile || !isSupabaseConfigured || !supabase) {
+  if (!profile || !profile.brand_id || !isSupabaseConfigured || !supabase) {
     return {
       brand: DEMO_BRAND,
       branches: DEMO_BRANCHES.map((b) => ({

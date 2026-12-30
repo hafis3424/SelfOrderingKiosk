@@ -13,6 +13,7 @@ import { APP_CONFIG } from '../lib/supabase';
 import {
   flushOfflineOrderQueue,
   loadKioskMenu,
+  sendKioskHeartbeat,
   submitKioskOrder,
   type KioskMenuPayload,
 } from '../services/kioskService';
@@ -112,6 +113,7 @@ export function KioskPage() {
     const handleOnline = () => {
       setIsOffline(false);
       void flushOfflineOrderQueue();
+      void sendKioskHeartbeat(branchSlug);
     };
     const handleOffline = () => setIsOffline(true);
 
@@ -121,7 +123,16 @@ export function KioskPage() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [branchSlug]);
+
+  // Send lightweight 60-second kiosk uptime heartbeat for /platform monitoring
+  useEffect(() => {
+    void sendKioskHeartbeat(branchSlug);
+    const heartbeat = window.setInterval(() => {
+      void sendKioskHeartbeat(branchSlug);
+    }, 60_000);
+    return () => window.clearInterval(heartbeat);
+  }, [branchSlug]);
 
   const unavailableSet = useMemo(
     () => new Set(menuData?.unavailableItemIds ?? []),
@@ -284,6 +295,36 @@ export function KioskPage() {
         <Loader2 className="h-10 w-10 animate-spin text-rose-600" />
         <p className="mt-3 text-sm font-semibold text-slate-600">Loading kiosk menu...</p>
       </div>
+    );
+  }
+
+  // Graceful pause screen if SaaS owner suspended this tenant's subscription
+  if (menuData.brand.subscription_status === 'suspended') {
+    return (
+      <>
+        <main className="flex min-h-dvh flex-col items-center justify-center bg-slate-900 px-6 text-center text-white">
+          <button
+            type="button"
+            onClick={handleLogoTap}
+            className="text-2xl font-extrabold tracking-tight text-white"
+          >
+            {menuData.brand.name}
+          </button>
+          <p className="mt-2 text-sm text-slate-400">{menuData.branch.name}</p>
+          <div className="mt-6 max-w-md rounded-2xl border border-amber-400/30 bg-amber-500/10 p-5 text-sm text-amber-200">
+            Self-ordering is temporarily paused at this outlet. Please place your order at the
+            counter.
+          </div>
+        </main>
+        <KioskSettingsModal
+          isOpen={isSettingsOpen}
+          brand={menuData.brand}
+          branch={menuData.branch}
+          allBranches={menuData.allBranches}
+          onSwitchBranch={handleSwitchBranch}
+          onClose={() => setIsSettingsOpen(false)}
+        />
+      </>
     );
   }
 

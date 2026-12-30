@@ -80,7 +80,11 @@ export function AdminPage() {
       const snapshot = await loadAdminData(lookup.profile);
       setData(snapshot);
       setBrandDraft(snapshot.brand);
-      if (lookup.profile?.role === 'super_admin' && snapshot.mode === 'supabase') {
+      if (
+        lookup.profile?.role === 'super_admin' &&
+        lookup.profile.brand_id &&
+        snapshot.mode === 'supabase'
+      ) {
         const staff = await loadBrandStaffProfiles(lookup.profile.brand_id);
         setStaffProfiles(staff);
       } else {

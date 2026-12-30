@@ -21,13 +21,24 @@ export function LoginPage() {
 
     setIsLoading(true);
     try {
-      const { error: signInError } = await supabase.auth.signInWithPassword({
+      const { data: authData, error: signInError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
       if (signInError) {
         setError(signInError.message);
         return;
+      }
+      if (authData.user) {
+        const { data: roleRow } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', authData.user.id)
+          .maybeSingle();
+        if (roleRow?.role === 'platform_admin') {
+          navigate('/platform');
+          return;
+        }
       }
       navigate('/admin');
     } finally {
