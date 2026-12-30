@@ -7,7 +7,7 @@ function friendlyError(message: string): string {
     message.includes('Function not found') ||
     message.includes('404')
   ) {
-    return 'Edge Function "manage-staff-user" is not deployed yet. Run: npx.cmd supabase functions deploy manage-staff-user';
+    return 'Edge Function "manage-staff" is not reachable or deployed yet.';
   }
   return message;
 }
@@ -23,7 +23,7 @@ export async function createStaffAccount(params: {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase is not configured');
   }
-  const { data, error } = await supabase.functions.invoke('manage-staff-user', {
+  const { data, error } = await supabase.functions.invoke('manage-staff', {
     body: {
       action: 'create_user',
       ...params,
@@ -42,7 +42,7 @@ export async function resetStaffPassword(params: {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase is not configured');
   }
-  const { data, error } = await supabase.functions.invoke('manage-staff-user', {
+  const { data, error } = await supabase.functions.invoke('manage-staff', {
     body: {
       action: 'reset_password',
       ...params,
@@ -57,7 +57,7 @@ export async function deleteStaffAccount(userId: string): Promise<void> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error('Supabase is not configured');
   }
-  const { data, error } = await supabase.functions.invoke('manage-staff-user', {
+  const { data, error } = await supabase.functions.invoke('manage-staff', {
     body: {
       action: 'delete_user',
       user_id: userId,
