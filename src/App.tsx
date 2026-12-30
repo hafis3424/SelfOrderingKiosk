@@ -11,18 +11,20 @@ import {
   Building2,
   Database,
   Loader2,
+  LogOut,
   MonitorCheck,
   Printer,
   ShieldCheck,
   Store,
 } from 'lucide-react';
-import { isSupabaseConfigured } from './lib/supabase';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { AdminPage } from './pages/AdminPage';
 import { BranchHQPage } from './pages/BranchHQPage';
 import { KioskPage } from './pages/KioskPage';
 import { KitchenPage } from './pages/KitchenPage';
 import { LoginPage } from './pages/LoginPage';
 import { PlatformPage } from './pages/PlatformPage';
+import { getCurrentAuthAndProfile } from './services/adminService';
 import { loadPublicDirectory, verifyBranchPin } from './services/kitchenService';
 import {
   useSettingsStore,
@@ -51,9 +53,27 @@ function LegacyAdminRedirect() {
   return <Navigate to={`/brand-hq${location.search}`} replace />;
 }
 
+function LegacyLoginRedirect() {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const next = params.get('next') ?? '';
+  if (next.startsWith('/platform')) {
+    return <Navigate to={`/platform/login${location.search}`} replace />;
+  }
+  if (next.startsWith('/branch-hq')) {
+    return <Navigate to={`/branch-hq/login${location.search}`} replace />;
+  }
+  return <Navigate to={`/brand-hq/login${location.search}`} replace />;
+}
+
 function SetupHubView() {
   const navigate = useNavigate();
   const { printerMode, defaultBranchSlug, pairDevice } = useSettingsStore();
+
+  const [activeSession, setActiveSession] = useState<{
+    email: string;
+    role: string | null;
+  } | null>(null);
 
   const [brands, setBrands] = useState<Brand[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -69,6 +89,17 @@ function SetupHubView() {
   useEffect(() => {
     document.title = 'Self-Ordering Kiosk SaaS';
     let active = true;
+    void getCurrentAuthAndProfile().then((lookup) => {
+      if (!active) return;
+      if (lookup.authUser) {
+        setActiveSession({
+          email: lookup.authUser.email,
+          role: lookup.profile?.role ?? null,
+        });
+      } else {
+        setActiveSession(null);
+      }
+    });
     setIsLoadingDir(true);
     void loadPublicDirectory()
       .then((dir) => {
@@ -163,21 +194,42 @@ function SetupHubView() {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-5xl flex-col justify-center px-4 py-8 sm:px-6 sm:py-12">
-      <div className="mb-6 flex flex-wrap items-center gap-2.5">
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${
-            isSupabaseConfigured
-              ? 'bg-sky-50 text-sky-700 ring-sky-200'
-              : 'bg-amber-50 text-amber-800 ring-amber-200'
-          }`}
-        >
-          <Database className="h-3.5 w-3.5" />
-          {isSupabaseConfigured ? 'Connected' : 'Setup Required (.env)'}
-        </span>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
-          <Printer className="h-3.5 w-3.5" />
-          Printer: {printerMode === 'pdf' ? 'PDF / System Print' : 'Web Bluetooth'}
-        </span>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${
+              isSupabaseConfigured
+                ? 'bg-sky-50 text-sky-700 ring-sky-200'
+                : 'bg-amber-50 text-amber-800 ring-amber-200'
+            }`}
+          >
+            <Database className="h-3.5 w-3.5" />
+            {isSupabaseConfigured ? 'Connected' : 'Setup Required (.env)'}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
+            <Printer className="h-3.5 w-3.5" />
+            Printer: {printerMode === 'pdf' ? 'PDF / System Print' : 'Web Bluetooth'}
+          </span>
+        </div>
+
+        {activeSession && (
+          <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-900">
+            <span>
+              Signed in: <strong className="font-mono">{activeSession.email}</strong>
+              {activeSession.role ? ` (${activeSession.role})` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (supabase) void supabase.auth.signOut().then(() => setActiveSession(null));
+              }}
+              className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-50"
+            >
+              <LogOut className="h-3 w-3" />
+              Sign Out
+            </button>
+          </div>
+        )}
       </div>
 
       <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
@@ -351,10 +403,13 @@ export default function App() {
       <Route path="/kiosk/:branchSlug" element={<KioskPage />} />
       <Route path="/kitchen/:branchSlug" element={<KitchenPage />} />
       <Route path="/platform" element={<PlatformPage />} />
+      <Route path="/platform/login" element={<LoginPage portal="platform" />} />
       <Route path="/brand-hq" element={<AdminPage />} />
+      <Route path="/brand-hq/login" element={<LoginPage portal="brand" />} />
       <Route path="/branch-hq" element={<BranchHQPage />} />
+      <Route path="/branch-hq/login" element={<LoginPage portal="branch" />} />
       <Route path="/admin" element={<LegacyAdminRedirect />} />
-      <Route path="/login" element={<LoginPage />} />
+      <Route path="/login" element={<LegacyLoginRedirect />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

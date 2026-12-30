@@ -125,7 +125,9 @@ export function PlatformPage() {
     password?: string;
     pin?: string;
     brandId: string;
+    loginError?: string;
   } | null>(null);
+  const [brandHQLoginCounts, setBrandHQLoginCounts] = useState<Record<string, number>>({});
 
   // Three-dot Brand Settings & Login Modal
   const [settingsBrand, setSettingsBrand] = useState<PlatformBrandMetrics | null>(null);
@@ -147,7 +149,7 @@ export function PlatformPage() {
     try {
       const lookup = await getCurrentAuthAndProfile();
       if (!lookup.authUser) {
-        navigate(`/login?next=${encodeURIComponent('/platform')}`, { replace: true });
+        navigate('/platform/login', { replace: true });
         return;
       }
       if (lookup.profile?.role !== 'platform_admin') {
@@ -161,6 +163,18 @@ export function PlatformPage() {
       setAuthUser(lookup.authUser);
       const data = await loadPlatformSnapshot();
       setSnapshot(data);
+
+      if (supabase) {
+        const { data: hqRows } = await supabase
+          .from('profiles')
+          .select('brand_id')
+          .eq('role', 'super_admin');
+        const counts: Record<string, number> = {};
+        for (const r of (hqRows ?? []) as Array<{ brand_id: string | null }>) {
+          if (r.brand_id) counts[r.brand_id] = (counts[r.brand_id] ?? 0) + 1;
+        }
+        setBrandHQLoginCounts(counts);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load platform data');
     } finally {
@@ -224,35 +238,41 @@ export function PlatformPage() {
     try {
       const { brand: created } = await createTenantBrandRemote(newTenant);
       let createdPwd: string | undefined;
+      let loginError: string | undefined;
 
-      if (newTenant.owner_contact_email.trim() && ownerInitialPassword.trim().length >= 8) {
+      const trimmedOwnerEmail = newTenant.owner_contact_email.trim().toLowerCase();
+      const trimmedOwnerPwd = ownerInitialPassword.trim();
+
+      if (trimmedOwnerEmail && trimmedOwnerPwd.length > 0 && trimmedOwnerPwd.length < 8) {
+        loginError = 'Password must be at least 8 characters. Create the HQ login in Brand ⋮ Settings.';
+      } else if (trimmedOwnerEmail && trimmedOwnerPwd.length >= 8) {
         try {
           await createStaffAccount({
-            email: newTenant.owner_contact_email.trim(),
-            password: ownerInitialPassword.trim(),
+            email: trimmedOwnerEmail,
+            password: trimmedOwnerPwd,
             full_name: `${newTenant.name.trim()} HQ`,
             role: 'super_admin',
             brand_id: created.id,
           });
-          createdPwd = ownerInitialPassword.trim();
+          createdPwd = trimmedOwnerPwd;
         } catch (acctErr) {
-          showToast(
-            `Brand created, but HQ login failed: ${
-              acctErr instanceof Error ? acctErr.message : 'check manage-staff'
-            }`
-          );
+          loginError =
+            acctErr instanceof Error ? acctErr.message : 'Failed to create Brand HQ login';
         }
       }
 
       setShowCreateModal(false);
       setOwnerInitialPassword('');
       setCreatedCredentials({
-        title: `${created.name} — Brand Created`,
-        loginUrl: `${window.location.origin}/login?next=/brand-hq`,
-        email: newTenant.owner_contact_email.trim(),
+        title: loginError
+          ? `${created.name} — Brand Created (Login Pending)`
+          : `${created.name} — Brand Created`,
+        loginUrl: `${window.location.origin}/brand-hq/login`,
+        email: trimmedOwnerEmail,
         password: createdPwd,
         pin: newTenant.first_branch_pin,
         brandId: created.id,
+        loginError,
       });
       await refresh();
     } catch (err) {
@@ -272,11 +292,15 @@ export function PlatformPage() {
         brand_id: settingsBrand.brand.id,
       });
       setBrandHQAdmins((prev) => [...prev, created]);
+      setBrandHQLoginCounts((prev) => ({
+        ...prev,
+        [settingsBrand.brand.id]: (prev[settingsBrand.brand.id] ?? 0) + 1,
+      }));
       setCreatedCredentials({
         title: `${settingsBrand.brand.name} — Brand HQ Login Created`,
-        loginUrl: `${window.location.origin}/login?next=/brand-hq`,
-        email: created.email ?? hqNewEmail.trim(),
-        password: hqNewPassword,
+        loginUrl: `${window.location.origin}/brand-hq/login`,
+        email: created.email ?? hqNewEmail.trim().toLowerCase(),
+        password: hqNewPassword.trim(),
         brandId: settingsBrand.brand.id,
       });
       setSettingsBrand(null);
@@ -293,9 +317,9 @@ export function PlatformPage() {
       showToast(`Password reset for ${resetTarget.email}`);
       setCreatedCredentials({
         title: `Password Reset — ${resetTarget.email}`,
-        loginUrl: `${window.location.origin}/login?next=/brand-hq`,
+        loginUrl: `${window.location.origin}/brand-hq/login`,
         email: resetTarget.email ?? '',
-        password: resetPwd,
+        password: resetPwd.trim(),
         brandId: settingsBrand?.brand.id ?? '',
       });
       setResetTarget(null);
@@ -445,7 +469,7 @@ export function PlatformPage() {
               type="button"
               onClick={async () => {
                 if (supabase) await supabase.auth.signOut();
-                navigate('/login', { replace: true });
+                navigate('/platform/login', { replace: true });
               }}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-500/20 px-3 text-xs font-bold text-rose-300 hover:bg-rose-500/30"
             >
@@ -614,6 +638,17 @@ export function PlatformPage() {
                               </span>
                               <span>
                                 {entry.orders_30d} {entry.orders_30d === 1 ? 'order' : 'orders'} (30d)
+                              </span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  (brandHQLoginCounts[b.id] ?? 0) > 0
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-amber-500/20 text-amber-300'
+                                }`}
+                              >
+                                {(brandHQLoginCounts[b.id] ?? 0) > 0
+                                  ? `HQ Login Active (${brandHQLoginCounts[b.id]})`
+                                  : 'No HQ Login Yet'}
                               </span>
                             </div>
                           </div>
@@ -942,7 +977,7 @@ export function PlatformPage() {
                   type="button"
                   onClick={() =>
                     void handleCopy(
-                      `${window.location.origin}/login?next=/brand-hq`,
+                      `${window.location.origin}/brand-hq/login`,
                       'Brand HQ Login URL'
                     )
                   }
@@ -1098,9 +1133,21 @@ export function PlatformPage() {
                 <X className="h-5 w-5 text-slate-400" />
               </button>
             </div>
-            <p className="text-xs text-slate-300">
-              Save or send these login details now (passwords are hashed and not shown again):
-            </p>
+            {createdCredentials.loginError ? (
+              <div className="rounded-2xl border border-rose-500/50 bg-rose-500/15 p-3.5 text-xs text-rose-200">
+                <strong className="block text-rose-300">
+                  Brand HQ login was NOT created yet:
+                </strong>
+                <span className="mt-1 block">{createdCredentials.loginError}</span>
+                <span className="mt-1 block text-rose-300/90">
+                  Open this brand’s <strong>⋮ Settings</strong> menu to create a Brand HQ login with a unique email &amp; password (min 8 chars).
+                </span>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-300">
+                Save or send these login details now (passwords are hashed and not shown again):
+              </p>
+            )}
             <div className="space-y-1.5 rounded-2xl bg-slate-950 p-4 font-mono text-xs text-slate-200">
               <div>URL: {createdCredentials.loginUrl}</div>
               {createdCredentials.email && <div>Email: {createdCredentials.email}</div>}

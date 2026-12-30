@@ -110,7 +110,15 @@ export function AdminPage() {
     email?: string;
     password?: string;
     pin?: string;
+    loginError?: string;
   } | null>(null);
+  const [pickerBrands, setPickerBrands] = useState<Array<{
+    id: string;
+    name: string;
+    slug: string;
+    primary_color: string | null;
+    logo_url: string | null;
+  }> | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -128,13 +136,14 @@ export function AdminPage() {
   const refresh = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg('');
+    setPickerBrands(null);
     try {
       const lookup = await getCurrentAuthAndProfile();
       if (!lookup.authUser) {
         const nextUrl = requestedBrandId
           ? `/brand-hq?brandId=${requestedBrandId}`
           : '/brand-hq';
-        navigate(`/login?next=${encodeURIComponent(nextUrl)}`, { replace: true });
+        navigate(`/brand-hq/login?next=${encodeURIComponent(nextUrl)}`, { replace: true });
         return;
       }
       if (!lookup.profile) {
@@ -151,6 +160,28 @@ export function AdminPage() {
 
       setAuthUser(lookup.authUser);
       setProfile(lookup.profile);
+
+      // Never silently auto-open a random brand for platform_admin
+      if (lookup.profile.role === 'platform_admin' && !requestedBrandId && supabase) {
+        const { data: brandsRaw, error: bErr } = await supabase
+          .from('brands')
+          .select('id, name, slug, primary_color, logo_url')
+          .is('deleted_at', null)
+          .order('name', { ascending: true });
+        if (bErr) throw new Error(bErr.message);
+        setData(null);
+        setPickerBrands(
+          (brandsRaw ?? []) as Array<{
+            id: string;
+            name: string;
+            slug: string;
+            primary_color: string | null;
+            logo_url: string | null;
+          }>
+        );
+        document.title = 'Select Brand HQ — Self-Ordering Kiosk SaaS';
+        return;
+      }
 
       const snapshot = await loadAdminData(lookup.profile, requestedBrandId);
       setData(snapshot);
@@ -356,35 +387,41 @@ export function AdminPage() {
       });
 
       let createdPwd: string | undefined;
-      if (isNew && branchManagerEmail.trim() && branchManagerPassword.trim().length >= 8) {
+      let loginError: string | undefined;
+      const trimmedMgrEmail = branchManagerEmail.trim().toLowerCase();
+      const trimmedMgrPwd = branchManagerPassword.trim();
+
+      if (isNew && trimmedMgrEmail && trimmedMgrPwd.length > 0 && trimmedMgrPwd.length < 8) {
+        loginError = 'Password must be at least 8 characters. Create the login in Branch ⋮ Settings.';
+      } else if (isNew && trimmedMgrEmail && trimmedMgrPwd.length >= 8) {
         try {
           const staffCreated = await createStaffAccount({
-            email: branchManagerEmail.trim(),
-            password: branchManagerPassword.trim(),
+            email: trimmedMgrEmail,
+            password: trimmedMgrPwd,
             full_name: `${saved.name} Manager`,
             role: 'branch_manager',
             brand_id: data.brand.id,
             branch_id: saved.id,
           });
           setStaffProfiles((prev) => [...prev, staffCreated]);
-          createdPwd = branchManagerPassword.trim();
+          createdPwd = trimmedMgrPwd;
         } catch (acctErr) {
-          showToast(
-            `Branch saved; login error: ${
-              acctErr instanceof Error ? acctErr.message : 'check manage-staff'
-            }`
-          );
+          loginError =
+            acctErr instanceof Error ? acctErr.message : 'Failed to create manager login';
         }
       }
 
       setEditingBranch(null);
       if (isNew) {
         setCreatedCreds({
-          title: `${saved.name} — Branch Ready`,
-          loginUrl: `${window.location.origin}/login?next=/branch-hq`,
-          email: createdPwd ? branchManagerEmail.trim() : undefined,
+          title: loginError
+            ? `${saved.name} — Branch Ready (Login Pending)`
+            : `${saved.name} — Branch Ready`,
+          loginUrl: `${window.location.origin}/branch-hq/login`,
+          email: trimmedMgrEmail || undefined,
           password: createdPwd,
           pin: pinToUse,
+          loginError,
         });
       } else {
         showToast('Branch updated');
@@ -503,11 +540,11 @@ export function AdminPage() {
       setShowCreateStaffModal(false);
       setCreatedCreds({
         title: `${created.full_name || created.email} — Login Created`,
-        loginUrl: `${window.location.origin}/login?next=${
-          created.role === 'branch_manager' ? '/branch-hq' : '/brand-hq'
-        }`,
-        email: created.email ?? staffDraft.email.trim(),
-        password: staffDraft.password,
+        loginUrl: `${window.location.origin}/${
+          created.role === 'branch_manager' ? 'branch-hq' : 'brand-hq'
+        }/login`,
+        email: created.email ?? staffDraft.email.trim().toLowerCase(),
+        password: staffDraft.password.trim(),
         pin:
           created.role === 'branch_manager'
             ? data.branches.find((b) => b.id === created.branch_id)?.kiosk_pin
@@ -536,9 +573,9 @@ export function AdminPage() {
       setStaffProfiles((prev) => [...prev, created]);
       setCreatedCreds({
         title: `${branchMenuTarget.name} — Manager Login Created`,
-        loginUrl: `${window.location.origin}/login?next=/branch-hq`,
-        email: created.email ?? quickMgrEmail.trim(),
-        password: quickMgrPassword,
+        loginUrl: `${window.location.origin}/branch-hq/login`,
+        email: created.email ?? quickMgrEmail.trim().toLowerCase(),
+        password: quickMgrPassword.trim(),
         pin: branchMenuTarget.kiosk_pin,
       });
       setBranchMenuTarget(null);
@@ -559,11 +596,11 @@ export function AdminPage() {
       await resetStaffPassword({ user_id: resetTarget.id, password: resetNewPassword });
       setCreatedCreds({
         title: `Password Reset — ${resetTarget.email}`,
-        loginUrl: `${window.location.origin}/login?next=${
-          resetTarget.role === 'branch_manager' ? '/branch-hq' : '/brand-hq'
-        }`,
+        loginUrl: `${window.location.origin}/${
+          resetTarget.role === 'branch_manager' ? 'branch-hq' : 'brand-hq'
+        }/login`,
         email: resetTarget.email ?? '',
-        password: resetNewPassword,
+        password: resetNewPassword.trim(),
       });
       setResetTarget(null);
       setResetNewPassword('');
@@ -586,8 +623,10 @@ export function AdminPage() {
   };
 
   const handleSignOut = async () => {
+    const role = profile?.role;
     if (supabase) await supabase.auth.signOut();
-    navigate('/login', { replace: true });
+    if (role === 'platform_admin') navigate('/platform/login', { replace: true });
+    else navigate('/brand-hq/login', { replace: true });
   };
 
   if (isLoading) {
@@ -595,6 +634,71 @@ export function AdminPage() {
       <div className="flex min-h-dvh items-center justify-center bg-slate-50">
         <Loader2 className="h-9 w-9 animate-spin text-rose-600" />
       </div>
+    );
+  }
+
+  if (pickerBrands) {
+    return (
+      <main className="min-h-dvh bg-slate-50 px-4 py-10 sm:px-6">
+        <div className="mx-auto max-w-4xl space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-extrabold text-slate-900">Select a Brand HQ</h1>
+              <p className="text-sm text-slate-500">
+                Choose the specific brand you want to manage.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Link
+                to="/platform"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white hover:bg-slate-800"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-rose-400" />
+                Platform
+              </Link>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-rose-700 hover:bg-rose-50"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sign Out
+              </button>
+            </div>
+          </div>
+
+          {pickerBrands.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+              No active brands yet. Onboard a brand inside Platform Console first.
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {pickerBrands.map((b) => (
+                <Link
+                  key={b.id}
+                  to={`/brand-hq?brandId=${b.id}`}
+                  className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-rose-300 hover:shadow-md"
+                >
+                  <div
+                    className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl text-white"
+                    style={{ backgroundColor: b.primary_color || '#E11D48' }}
+                  >
+                    {b.logo_url ? (
+                      <img src={b.logo_url} alt={b.name} className="h-full w-full bg-white object-cover" />
+                    ) : (
+                      <Building2 className="h-5 w-5" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-extrabold text-slate-900">{b.name}</div>
+                    <div className="truncate font-mono text-xs text-slate-400">/{b.slug}</div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      </main>
     );
   }
 
@@ -840,8 +944,16 @@ export function AdminPage() {
                             )}
                           </button>
                         </span>
-                        <span>
-                          {mgrCount} {mgrCount === 1 ? 'manager' : 'managers'}
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            mgrCount > 0
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-700'
+                          }`}
+                        >
+                          {mgrCount > 0
+                            ? `Login Active (${mgrCount})`
+                            : 'No Login Yet'}
                         </span>
                       </div>
 
@@ -1396,7 +1508,7 @@ export function AdminPage() {
                   type="button"
                   onClick={() =>
                     void handleCopy(
-                      `${window.location.origin}/login?next=/brand-hq`,
+                      `${window.location.origin}/brand-hq/login`,
                       'Brand HQ Login URL'
                     )
                   }
@@ -1473,7 +1585,7 @@ export function AdminPage() {
                   type="button"
                   onClick={() =>
                     void handleCopy(
-                      `${window.location.origin}/login?next=/branch-hq`,
+                      `${window.location.origin}/branch-hq/login`,
                       'Branch Login URL'
                     )
                   }
@@ -1609,9 +1721,21 @@ export function AdminPage() {
                 <X className="h-5 w-5 text-slate-400" />
               </button>
             </div>
-            <p className="text-xs text-slate-600">
-              Copy and send these details now (passwords are hashed and not shown again):
-            </p>
+            {createdCreds.loginError ? (
+              <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800">
+                <strong className="block text-rose-900">
+                  Branch Manager login was NOT created yet:
+                </strong>
+                <span className="mt-1 block">{createdCreds.loginError}</span>
+                <span className="mt-1 block text-rose-700">
+                  Open this branch’s <strong>⋮ Settings</strong> menu to create a login with a unique email &amp; password (min 8 chars).
+                </span>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-600">
+                Copy and send these details now (passwords are hashed and not shown again):
+              </p>
+            )}
             <div className="space-y-1.5 rounded-2xl bg-slate-900 p-4 font-mono text-xs text-slate-100">
               <div>URL: {createdCreds.loginUrl}</div>
               {createdCreds.email && <div>Email: {createdCreds.email}</div>}

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
-  ChefHat,
   Copy,
   Eye,
   EyeOff,
@@ -55,6 +54,13 @@ export function BranchHQPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [authUser, setAuthUser] = useState<{ id: string; email: string } | null>(null);
   const [data, setData] = useState<BranchSnapshot | null>(null);
+  const [pickerBranches, setPickerBranches] = useState<Array<{
+    id: string;
+    name: string;
+    slug: string;
+    brand_id: string;
+    brand_name: string;
+  }> | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [toast, setToast] = useState('');
@@ -79,13 +85,14 @@ export function BranchHQPage() {
   const refresh = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg('');
+    setPickerBranches(null);
     try {
       const lookup = await getCurrentAuthAndProfile();
       if (!lookup.authUser) {
         const nextUrl = requestedBranchId
           ? `/branch-hq?branchId=${requestedBranchId}`
           : '/branch-hq';
-        navigate(`/login?next=${encodeURIComponent(nextUrl)}`, { replace: true });
+        navigate(`/branch-hq/login?next=${encodeURIComponent(nextUrl)}`, { replace: true });
         return;
       }
       if (!lookup.profile) {
@@ -97,6 +104,48 @@ export function BranchHQPage() {
 
       setAuthUser(lookup.authUser);
       setProfile(lookup.profile);
+
+      // Never silently auto-open a random branch for platform_admin (or multi-branch super_admin)
+      if (!requestedBranchId && lookup.profile.role !== 'branch_manager' && supabase) {
+        let brQ = supabase
+          .from('branches')
+          .select('id, name, slug, brand_id')
+          .is('deleted_at', null)
+          .order('name', { ascending: true });
+        let brandQ = supabase
+          .from('brands')
+          .select('id, name')
+          .is('deleted_at', null);
+
+        if (lookup.profile.role === 'super_admin' && lookup.profile.brand_id) {
+          brQ = brQ.eq('brand_id', lookup.profile.brand_id);
+          brandQ = brandQ.eq('id', lookup.profile.brand_id);
+        }
+
+        const [brRes, bRes] = await Promise.all([brQ, brandQ]);
+        const branchesList = (brRes.data ?? []) as Array<{
+          id: string;
+          name: string;
+          slug: string;
+          brand_id: string;
+        }>;
+        const brandMap = new Map(
+          ((bRes.data ?? []) as Array<{ id: string; name: string }>).map((b) => [b.id, b.name])
+        );
+
+        if (lookup.profile.role === 'platform_admin' || branchesList.length > 1) {
+          setData(null);
+          setPickerBranches(
+            branchesList.map((b) => ({
+              ...b,
+              brand_name: brandMap.get(b.brand_id) ?? 'Brand',
+            }))
+          );
+          document.title = 'Select Branch HQ — Self-Ordering Kiosk SaaS';
+          return;
+        }
+      }
+
       const snapshot = await loadBranchHQData({
         profile: lookup.profile,
         requestedBranchId,
@@ -235,8 +284,11 @@ export function BranchHQPage() {
   };
 
   const handleSignOut = async () => {
+    const role = profile?.role;
     if (supabase) await supabase.auth.signOut();
-    navigate('/login', { replace: true });
+    if (role === 'platform_admin') navigate('/platform/login', { replace: true });
+    else if (role === 'super_admin') navigate('/brand-hq/login', { replace: true });
+    else navigate('/branch-hq/login', { replace: true });
   };
 
   if (isLoading) {
@@ -244,6 +296,94 @@ export function BranchHQPage() {
       <div className="flex min-h-dvh items-center justify-center bg-slate-50">
         <Loader2 className="h-9 w-9 animate-spin text-rose-600" />
       </div>
+    );
+  }
+
+  if (pickerBranches) {
+    const grouped = new Map<string, typeof pickerBranches>();
+    for (const br of pickerBranches) {
+      const list = grouped.get(br.brand_name) ?? [];
+      list.push(br);
+      grouped.set(br.brand_name, list);
+    }
+    return (
+      <main className="min-h-dvh bg-slate-50 px-4 py-10 sm:px-6">
+        <div className="mx-auto max-w-4xl space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-extrabold text-slate-900">Select a Branch HQ</h1>
+              <p className="text-sm text-slate-500">
+                Choose the specific outlet you want to manage (Sold Out &amp; local offers).
+              </p>
+            </div>
+            <div className="flex gap-2">
+              {profile?.role === 'platform_admin' && (
+                <Link
+                  to="/platform"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white hover:bg-slate-800"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-rose-400" />
+                  Platform
+                </Link>
+              )}
+              {profile?.role === 'super_admin' && (
+                <Link
+                  to="/brand-hq"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white hover:bg-slate-800"
+                >
+                  <Building2 className="h-3.5 w-3.5" />
+                  Brand HQ
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-rose-700 hover:bg-rose-50"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sign Out
+              </button>
+            </div>
+          </div>
+
+          {pickerBranches.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+              No active branches found. Create a branch inside Brand HQ first.
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {Array.from(grouped.entries()).map(([brandName, list]) => (
+                <section key={brandName} className="space-y-2.5">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                    {brandName}
+                  </h2>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {list.map((br) => (
+                      <Link
+                        key={br.id}
+                        to={`/branch-hq?branchId=${br.id}`}
+                        className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-rose-300 hover:shadow-md"
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                          <Store className="h-5 w-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-extrabold text-slate-900">
+                            {br.name}
+                          </div>
+                          <div className="truncate font-mono text-xs text-slate-400">
+                            /{br.slug}
+                          </div>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
+      </main>
     );
   }
 
@@ -342,20 +482,6 @@ export function BranchHQPage() {
                 Platform
               </Link>
             )}
-            <Link
-              to={`/kitchen/${data.branch.slug}`}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-amber-100 px-3 text-xs font-bold text-amber-900 hover:bg-amber-200"
-            >
-              <ChefHat className="h-3.5 w-3.5" />
-              Kitchen
-            </Link>
-            <Link
-              to={`/kiosk/${data.branch.slug}`}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-600 px-3 text-xs font-bold text-white hover:bg-rose-700"
-            >
-              <Store className="h-3.5 w-3.5" />
-              Kiosk
-            </Link>
             <button
               type="button"
               aria-label="Branch Settings & Login Details"
@@ -598,41 +724,52 @@ export function BranchHQPage() {
                   {profile?.role}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-500">Kiosk URL:</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleCopy(`${window.location.origin}/kiosk/${data.branch.slug}`, 'Kiosk URL')
-                  }
-                  className="inline-flex items-center gap-1 font-bold text-rose-600"
-                >
-                  <Copy className="h-3 w-3" />
-                  Copy
-                </button>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-500">4-digit Branch PIN:</span>
-                <span className="inline-flex items-center gap-1.5 font-mono font-bold text-slate-900">
-                  {showPin ? data.branch.kiosk_pin : '••••'}
-                  <button
-                    type="button"
-                    aria-label={showPin ? 'Hide Branch PIN' : 'Show Branch PIN'}
-                    onClick={() => setShowPin((v) => !v)}
-                  >
-                    {showPin ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                  </button>
-                  {showPin && data.branch.kiosk_pin && (
+              {canGoBrandHQ && (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-500">Branch HQ Login URL:</span>
                     <button
                       type="button"
-                      aria-label="Copy Branch PIN"
-                      onClick={() => void handleCopy(data.branch.kiosk_pin!, 'Branch PIN')}
+                      onClick={() =>
+                        void handleCopy(
+                          `${window.location.origin}/branch-hq/login`,
+                          'Branch HQ Login URL'
+                        )
+                      }
+                      className="inline-flex items-center gap-1 font-bold text-rose-600"
                     >
-                      <Copy className="h-3.5 w-3.5 text-rose-600" />
+                      <Copy className="h-3 w-3" />
+                      Copy
                     </button>
-                  )}
-                </span>
-              </div>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-500">4-digit Branch PIN:</span>
+                    <span className="inline-flex items-center gap-1.5 font-mono font-bold text-slate-900">
+                      {showPin ? data.branch.kiosk_pin : '••••'}
+                      <button
+                        type="button"
+                        aria-label={showPin ? 'Hide Branch PIN' : 'Show Branch PIN'}
+                        onClick={() => setShowPin((v) => !v)}
+                      >
+                        {showPin ? (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                      {showPin && data.branch.kiosk_pin && (
+                        <button
+                          type="button"
+                          aria-label="Copy Branch PIN"
+                          onClick={() => void handleCopy(data.branch.kiosk_pin!, 'Branch PIN')}
+                        >
+                          <Copy className="h-3.5 w-3.5 text-rose-600" />
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             {canGoBrandHQ && data.branchManagers.length > 0 && (

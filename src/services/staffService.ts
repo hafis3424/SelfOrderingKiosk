@@ -27,6 +27,9 @@ export async function createStaffAccount(params: {
     body: {
       action: 'create_user',
       ...params,
+      email: params.email.trim().toLowerCase(),
+      password: params.password.trim(),
+      full_name: params.full_name?.trim(),
     },
   });
 
@@ -45,7 +48,8 @@ export async function resetStaffPassword(params: {
   const { data, error } = await supabase.functions.invoke('manage-staff', {
     body: {
       action: 'reset_password',
-      ...params,
+      user_id: params.user_id,
+      password: params.password.trim(),
     },
   });
 
