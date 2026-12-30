@@ -1,12 +1,4 @@
-import {
-  DEMO_BRANCHES,
-  DEMO_BRANCH_ITEM_STATUS,
-  DEMO_BRAND,
-  DEMO_CATEGORIES,
-  DEMO_MENU_ITEMS,
-} from '../data/mockSeed';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import { useCartStore } from '../store/useCartStore';
 import type {
   Branch,
   BranchItemStatus,
@@ -34,7 +26,6 @@ export interface AdminDataSnapshot {
   menuItems: MenuItem[];
   branchStatuses: BranchItemStatus[];
   todayOrders: OrderWithItems[];
-  mode: 'supabase' | 'demo';
 }
 
 export interface AuthProfileLookup {
@@ -65,49 +56,26 @@ export async function getCurrentAuthAndProfile(): Promise<AuthProfileLookup> {
   };
 }
 
-export async function getCurrentStaffProfile(): Promise<Profile | null> {
-  const { profile } = await getCurrentAuthAndProfile();
-  return profile;
-}
-
 export async function loadAdminData(
-  profile: Profile | null,
+  profile: Profile,
   targetBrandId?: string | null
 ): Promise<AdminDataSnapshot> {
-  const localToday = useCartStore.getState().localOrders;
-  const isPlatformAdmin = profile?.role === 'platform_admin';
-
-  if (
-    !profile ||
-    (!isPlatformAdmin && !profile.brand_id) ||
-    !isSupabaseConfigured ||
-    !supabase
-  ) {
-    return {
-      brand: DEMO_BRAND,
-      allBrands: [DEMO_BRAND],
-      branches: DEMO_BRANCHES.map((b) => ({
-        ...b,
-        upi_id: `demo-${b.slug}@upi`,
-        kiosk_pin: '1234',
-      })),
-      trashedBranches: [],
-      categories: DEMO_CATEGORIES,
-      menuItems: DEMO_MENU_ITEMS,
-      branchStatuses: DEMO_BRANCH_ITEM_STATUS,
-      todayOrders: localToday,
-      mode: 'demo',
-    };
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase is not configured. Check your .env file.');
   }
 
+  const isPlatformAdmin = profile.role === 'platform_admin';
   let allBrands: Brand[] = [];
   let activeBrandId = profile.brand_id;
 
   if (isPlatformAdmin) {
-    const { data: brandsList } = await supabase
+    const { data: brandsList, error: bListErr } = await supabase
       .from('brands')
       .select('*')
+      .is('deleted_at', null)
       .order('created_at', { ascending: false });
+
+    if (bListErr) throw new Error(bListErr.message);
     allBrands = (brandsList ?? []) as Brand[];
     if (targetBrandId && allBrands.some((b) => b.id === targetBrandId)) {
       activeBrandId = targetBrandId;
@@ -117,17 +85,7 @@ export async function loadAdminData(
   }
 
   if (!activeBrandId) {
-    return {
-      brand: DEMO_BRAND,
-      allBrands,
-      branches: [],
-      trashedBranches: [],
-      categories: [],
-      menuItems: [],
-      branchStatuses: [],
-      todayOrders: [],
-      mode: 'supabase',
-    };
+    throw new Error('No active brand found. Create a brand inside Platform Console first.');
   }
 
   const todayDate = new Date().toISOString().slice(0, 10);
@@ -158,6 +116,10 @@ export async function loadAdminData(
       .order('created_at', { ascending: false }),
   ]);
 
+  if (brandRes.error || !brandRes.data) {
+    throw new Error(brandRes.error?.message || 'Failed to load brand');
+  }
+
   const mappedOrders: OrderWithItems[] = ((ordersRes.data ?? []) as Array<
     Order & { order_items?: OrderItem[] }
   >).map((row) => {
@@ -177,61 +139,67 @@ export async function loadAdminData(
     };
   });
 
-  const resolvedBrand = (brandRes.data as Brand) ?? DEMO_BRAND;
-
   const allBrandBranches = (branchesRes.data ?? []) as AdminBranchRecord[];
-  const activeBranches = allBrandBranches.filter((b) => !b.deleted_at);
-  const trashedBranches = allBrandBranches.filter((b) => Boolean(b.deleted_at));
+  const resolvedBrand = brandRes.data as Brand;
 
   return {
     brand: resolvedBrand,
     allBrands: allBrands.length > 0 ? allBrands : [resolvedBrand],
-    branches: activeBranches,
-    trashedBranches,
+    branches: allBrandBranches.filter((b) => !b.deleted_at),
+    trashedBranches: allBrandBranches.filter((b) => Boolean(b.deleted_at)),
     categories: (catsRes.data ?? []) as Category[],
     menuItems: (itemsRes.data ?? []).map((i) => ({
       ...(i as MenuItem),
       price: Number(i.price),
     })),
-    branchStatuses: (statusRes.data ?? []) as BranchItemStatus[],
+    branchStatuses: ((statusRes.data ?? []) as BranchItemStatus[]).map((s) => ({
+      ...s,
+      offer_price: s.offer_price != null ? Number(s.offer_price) : null,
+    })),
     todayOrders: mappedOrders,
-    mode: 'supabase',
   };
 }
 
+export async function upsertBranchItemStatus(params: {
+  branchId: string;
+  itemId: string;
+  isAvailable: boolean;
+  offerPrice?: number | null;
+  offerLabel?: string | null;
+}): Promise<void> {
+  if (!supabase) throw new Error('Supabase not configured');
+  const payload: Record<string, unknown> = {
+    branch_id: params.branchId,
+    item_id: params.itemId,
+    is_available: params.isAvailable,
+  };
+  if (params.offerPrice !== undefined) payload.offer_price = params.offerPrice;
+  if (params.offerLabel !== undefined) payload.offer_label = params.offerLabel;
+
+  const { error } = await supabase
+    .from('branch_item_status')
+    .upsert(payload, { onConflict: 'branch_id,item_id' });
+
+  if (error) {
+    if (error.message.includes('offer_price') || error.message.includes('offer_label')) {
+      throw new Error(
+        'Run supabase/branch_offers_migration.sql once in Supabase SQL Editor to enable branch offers.'
+      );
+    }
+    throw new Error(error.message);
+  }
+}
+
 export async function toggleBranchItemStock(params: {
-  mode: 'supabase' | 'demo';
   branchId: string;
   itemId: string;
   isAvailable: boolean;
 }): Promise<void> {
-  if (params.mode === 'supabase' && supabase) {
-    const { error } = await supabase.from('branch_item_status').upsert(
-      {
-        branch_id: params.branchId,
-        item_id: params.itemId,
-        is_available: params.isAvailable,
-      },
-      { onConflict: 'branch_id,item_id' }
-    );
-    if (error) throw new Error(error.message);
-  }
+  await upsertBranchItemStatus(params);
 }
 
-export async function uploadMenuImage(
-  file: File,
-  brandId: string
-): Promise<string | null> {
-  if (!isSupabaseConfigured || !supabase) {
-    // Local preview data URL in demo mode
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('Failed to read image file'));
-      reader.readAsDataURL(file);
-    });
-  }
-
+export async function uploadMenuImage(file: File, brandId: string): Promise<string> {
+  if (!supabase) throw new Error('Supabase not configured');
   const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
   const filePath = `${brandId}/${generateUuid()}.${ext}`;
 
@@ -338,12 +306,7 @@ export async function softDeleteBranchRemote(branchId: string): Promise<string> 
     .from('branches')
     .update({ deleted_at: deletedAt, is_active: false })
     .eq('id', branchId);
-  if (error) {
-    if (error.message.includes('deleted_at')) {
-      throw new Error('Run supabase/trash_bin_migration.sql once in Supabase SQL Editor first.');
-    }
-    throw new Error(error.message);
-  }
+  if (error) throw new Error(error.message);
   return deletedAt;
 }
 
@@ -387,7 +350,7 @@ export async function saveBranchRemote(
         slug: branch.slug,
         address: branch.address,
         upi_id: branch.upi_id ?? null,
-        kiosk_pin: branch.kiosk_pin ?? '1234',
+        kiosk_pin: branch.kiosk_pin ?? '1001',
         is_active: branch.is_active,
       },
       { onConflict: 'id' }
@@ -396,4 +359,124 @@ export async function saveBranchRemote(
     .single();
   if (error) throw new Error(error.message);
   return data as AdminBranchRecord;
+}
+
+export async function loadBranchHQData(params: {
+  profile: Profile;
+  requestedBranchId?: string | null;
+}): Promise<{
+  brand: Brand;
+  branch: AdminBranchRecord;
+  availableBranches: AdminBranchRecord[];
+  categories: Category[];
+  menuItems: MenuItem[];
+  branchStatuses: BranchItemStatus[];
+  todayOrders: OrderWithItems[];
+  branchManagers: Profile[];
+}> {
+  if (!supabase) throw new Error('Supabase not configured');
+
+  const { profile, requestedBranchId } = params;
+  const isPlatform = profile.role === 'platform_admin';
+  const isSuper = profile.role === 'super_admin';
+
+  // Fetch accessible active branches
+  let branchQuery = supabase
+    .from('branches')
+    .select('*')
+    .is('deleted_at', null)
+    .order('name', { ascending: true });
+
+  if (profile.role === 'branch_manager') {
+    if (!profile.branch_id) throw new Error('No branch assigned to this manager account.');
+    branchQuery = branchQuery.eq('id', profile.branch_id);
+  } else if (isSuper) {
+    if (!profile.brand_id) throw new Error('No brand assigned to this Brand HQ account.');
+    branchQuery = branchQuery.eq('brand_id', profile.brand_id);
+  }
+
+  const { data: branchesRaw, error: brErr } = await branchQuery;
+  if (brErr) throw new Error(brErr.message);
+
+  const availableBranches = (branchesRaw ?? []) as AdminBranchRecord[];
+  if (availableBranches.length === 0) {
+    throw new Error('No active branches found. Create a branch inside Brand HQ first.');
+  }
+
+  const activeBranch =
+    (requestedBranchId && availableBranches.find((b) => b.id === requestedBranchId)) ||
+    availableBranches[0];
+
+  const todayDate = new Date().toISOString().slice(0, 10);
+
+  const [brandRes, catsRes, itemsRes, statusRes, ordersRes, managersRes] = await Promise.all([
+    supabase.from('brands').select('*').eq('id', activeBranch.brand_id).single(),
+    supabase
+      .from('categories')
+      .select('*')
+      .eq('brand_id', activeBranch.brand_id)
+      .order('sort_order', { ascending: true }),
+    supabase
+      .from('menu_items')
+      .select('*')
+      .eq('brand_id', activeBranch.brand_id)
+      .order('name_en', { ascending: true }),
+    supabase
+      .from('branch_item_status')
+      .select('*')
+      .eq('branch_id', activeBranch.id),
+    supabase
+      .from('orders')
+      .select('*, order_items(*)')
+      .eq('branch_id', activeBranch.id)
+      .eq('token_date', todayDate)
+      .order('created_at', { ascending: false }),
+    isPlatform || isSuper
+      ? supabase
+          .from('profiles')
+          .select('*')
+          .eq('branch_id', activeBranch.id)
+          .eq('role', 'branch_manager')
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  if (brandRes.error || !brandRes.data) {
+    throw new Error(brandRes.error?.message || 'Failed to load branch brand');
+  }
+
+  const mappedOrders: OrderWithItems[] = ((ordersRes.data ?? []) as Array<
+    Order & { order_items?: OrderItem[] }
+  >).map((row) => {
+    const { order_items, ...rest } = row;
+    return {
+      order: {
+        ...rest,
+        subtotal: Number(rest.subtotal),
+        tax_amount: Number(rest.tax_amount),
+        total_amount: Number(rest.total_amount),
+      },
+      items: (order_items ?? []).map((oi) => ({
+        ...oi,
+        unit_price: Number(oi.unit_price),
+        line_total: Number(oi.line_total),
+      })),
+    };
+  });
+
+  return {
+    brand: brandRes.data as Brand,
+    branch: activeBranch,
+    availableBranches,
+    categories: (catsRes.data ?? []) as Category[],
+    menuItems: (itemsRes.data ?? []).map((i) => ({
+      ...(i as MenuItem),
+      price: Number(i.price),
+    })),
+    branchStatuses: ((statusRes.data ?? []) as BranchItemStatus[]).map((s) => ({
+      ...s,
+      offer_price: s.offer_price != null ? Number(s.offer_price) : null,
+    })),
+    todayOrders: mappedOrders,
+    branchManagers: (managersRes.data ?? []) as Profile[],
+  };
 }

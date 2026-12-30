@@ -168,7 +168,7 @@ export function KitchenPage() {
     try {
       const ok = await verifyBranchPin(branchSlug, pinInput.trim());
       if (!ok) {
-        setPinError('Invalid PIN. Please check the branch PIN (demo default: 1234).');
+        setPinError('Invalid PIN. Check the branch PIN inside Brand HQ.');
         return;
       }
       try {
@@ -296,7 +296,7 @@ export function KitchenPage() {
           )}
 
           <p className="mt-4 text-center text-[11px] text-slate-400">
-            Demo default PIN: <span className="font-mono font-bold text-slate-200">1234</span>
+            Ask your Brand HQ manager if you need this branch&apos;s PIN.
           </p>
         </div>
       </main>

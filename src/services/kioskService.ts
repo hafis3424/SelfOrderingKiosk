@@ -125,25 +125,46 @@ export async function loadKioskMenu(branchSlug: string): Promise<KioskMenuPayloa
         .order('name_en', { ascending: true }),
       supabase
         .from('branch_item_status')
-        .select('item_id, is_available')
-        .eq('branch_id', branch.id)
-        .eq('is_available', false),
+        .select('*')
+        .eq('branch_id', branch.id),
     ]);
 
     if (brandRes.error || catRes.error || itemRes.error) {
       throw new Error('Failed to fetch menu catalog from Supabase');
     }
 
+    const statusRows = (statusRes.data ?? []) as Array<{
+      item_id: string;
+      is_available: boolean;
+      offer_price?: number | string | null;
+      offer_label?: string | null;
+    }>;
+
+    const statusMap = new Map(statusRows.map((row) => [row.item_id, row]));
+
     const payload: KioskMenuPayload = {
       brand: brandRes.data as Brand,
       branch,
       allBranches: (allBranchesRes.data ?? [branch]) as Branch[],
       categories: (catRes.data ?? []) as Category[],
-      menuItems: (itemRes.data ?? []).map((item) => ({
-        ...(item as MenuItem),
-        price: Number(item.price),
-      })),
-      unavailableItemIds: (statusRes.data ?? []).map((row) => row.item_id as string),
+      menuItems: (itemRes.data ?? []).map((raw) => {
+        const base = raw as MenuItem;
+        const basePrice = Number(base.price);
+        const st = statusMap.get(base.id);
+        const offerPrice =
+          st?.offer_price != null && Number(st.offer_price) >= 0 && Number(st.offer_price) < basePrice
+            ? Number(st.offer_price)
+            : null;
+        return {
+          ...base,
+          price: offerPrice ?? basePrice,
+          original_price: offerPrice !== null ? basePrice : undefined,
+          offer_label: offerPrice !== null ? st?.offer_label || 'OFFER' : null,
+        };
+      }),
+      unavailableItemIds: statusRows
+        .filter((row) => row.is_available === false)
+        .map((row) => row.item_id),
       source: 'supabase',
       cachedAt: new Date().toISOString(),
     };

@@ -65,9 +65,16 @@ export function UpsellModal({
                 <div className="flex flex-1 flex-col p-3">
                   <div className="text-sm font-bold text-slate-900">{name}</div>
                   <div className="mt-auto flex items-center justify-between pt-3">
-                    <span className="text-base font-extrabold text-slate-900">
-                      {formatCurrency(item.price)}
-                    </span>
+                    <div className="flex flex-col leading-tight">
+                      {item.original_price != null && item.original_price > item.price && (
+                        <span className="text-[11px] font-semibold text-slate-400 line-through">
+                          {formatCurrency(item.original_price)}
+                        </span>
+                      )}
+                      <span className="text-base font-extrabold text-slate-900">
+                        {formatCurrency(item.price)}
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => onAddSuggestion(item)}

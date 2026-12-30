@@ -1,31 +1,31 @@
-import { DEMO_BRANCHES, DEMO_BRAND } from '../data/mockSeed';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { useCartStore } from '../store/useCartStore';
 import type { Branch, Brand, Order, OrderStatus, OrderWithItems } from '../types/database';
 
+/** Fail-closed PIN verification when Supabase is configured */
 export async function verifyBranchPin(branchSlug: string, pin: string): Promise<boolean> {
   if (!isSupabaseConfigured || !supabase || !navigator.onLine) {
-    return pin === '1234';
+    return false;
   }
   try {
     const { data, error } = await supabase.rpc('verify_kiosk_pin', {
       p_branch_slug: branchSlug,
       p_pin: pin,
     });
-    if (error) throw error;
+    if (error) return false;
     return Boolean(data);
   } catch {
-    return pin === '1234';
+    return false;
   }
 }
 
 export async function loadPublicDirectory(): Promise<{
   brands: Brand[];
   branches: Branch[];
-  source: 'supabase' | 'mock';
+  source: 'supabase' | 'error';
 }> {
   if (!isSupabaseConfigured || !supabase || !navigator.onLine) {
-    return { brands: [DEMO_BRAND], branches: DEMO_BRANCHES, source: 'mock' };
+    return { brands: [], branches: [], source: 'error' };
   }
   try {
     const [brandsRes, branchesRes] = await Promise.all([
@@ -42,16 +42,7 @@ export async function loadPublicDirectory(): Promise<{
     ]);
 
     if (brandsRes.error || branchesRes.error) {
-      // Fallback if deleted_at migration isn't present on an older DB
-      const fallbackBrands = await supabase
-        .from('brands')
-        .select('*')
-        .order('name', { ascending: true });
-      return {
-        brands: (fallbackBrands.data ?? [DEMO_BRAND]) as Brand[],
-        branches: (branchesRes.data ?? DEMO_BRANCHES) as Branch[],
-        source: 'supabase',
-      };
+      return { brands: [], branches: [], source: 'error' };
     }
 
     return {
@@ -60,7 +51,7 @@ export async function loadPublicDirectory(): Promise<{
       source: 'supabase',
     };
   } catch {
-    return { brands: [DEMO_BRAND], branches: DEMO_BRANCHES, source: 'mock' };
+    return { brands: [], branches: [], source: 'error' };
   }
 }
 
@@ -125,7 +116,6 @@ export async function updateKitchenOrderStatus(
   orderId: string,
   status: OrderStatus
 ): Promise<Order | null> {
-  // Always keep local cache consistent for offline/mock testing
   useCartStore.setState((state) => ({
     localOrders: state.localOrders.map((entry) =>
       entry.order.id === orderId

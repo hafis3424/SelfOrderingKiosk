@@ -326,6 +326,11 @@ export function MenuBrowser({
                           {t.combo}
                         </span>
                       )}
+                      {item.offer_label && item.original_price && (
+                        <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white shadow-xs">
+                          {item.offer_label}
+                        </span>
+                      )}
                     </div>
                     {soldOut && (
                       <div className="absolute inset-0 flex items-center justify-center bg-slate-900/45 backdrop-blur-[1px]">
@@ -348,9 +353,16 @@ export function MenuBrowser({
                     )}
 
                     <div className="mt-auto flex items-center justify-between gap-2 pt-3.5">
-                      <span className="text-lg font-extrabold text-slate-900">
-                        {formatCurrency(item.price)}
-                      </span>
+                      <div className="flex flex-col">
+                        {item.original_price && (
+                          <span className="text-[11px] font-semibold text-slate-400 line-through">
+                            {formatCurrency(item.original_price)}
+                          </span>
+                        )}
+                        <span className="text-lg font-extrabold leading-tight text-slate-900">
+                          {formatCurrency(item.price)}
+                        </span>
+                      </div>
 
                       {soldOut ? (
                         <span className="inline-flex min-h-[48px] items-center rounded-xl bg-slate-100 px-4 text-xs font-bold text-slate-500">

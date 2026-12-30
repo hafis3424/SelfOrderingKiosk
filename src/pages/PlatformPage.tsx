@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Activity,
   Building2,
   CheckCircle2,
+  ChefHat,
   Copy,
   CreditCard,
   Edit3,
-  Home,
+  KeyRound,
   Loader2,
   LogOut,
+  MoreVertical,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -39,9 +41,14 @@ import {
   type CreateTenantInput,
   type PlatformSnapshot,
 } from '../services/platformService';
-import { createStaffAccount, generateStrongPassword } from '../services/staffService';
+import {
+  createStaffAccount,
+  generateStrongPassword,
+  resetStaffPassword,
+} from '../services/staffService';
 import type {
   Brand,
+  PlatformBrandMetrics,
   Profile,
   SubscriptionPlan,
   SubscriptionStatus,
@@ -49,11 +56,6 @@ import type {
 import { formatCurrency } from '../utils/format';
 
 type PlatformTab = 'brands' | 'uptime' | 'pricing' | 'bin';
-
-function daysRemainingInBin(deletedAt: string): number {
-  const elapsedDays = (Date.now() - new Date(deletedAt).getTime()) / 86_400_000;
-  return Math.max(0, Math.ceil(30 - elapsedDays));
-}
 
 function getUptimeState(lastHeartbeat: string | null | undefined): {
   label: string;
@@ -82,14 +84,17 @@ function getUptimeState(lastHeartbeat: string | null | undefined): {
   };
 }
 
-export function PlatformPage() {
-  const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const forceDemo = searchParams.get('demo') === 'true';
+function daysRemainingInBin(deletedAt: string): number {
+  const elapsedDays = (Date.now() - new Date(deletedAt).getTime()) / 86_400_000;
+  return Math.max(0, Math.ceil(30 - elapsedDays));
+}
 
-  const [profile, setProfile] = useState<Profile | null>(null);
+export function PlatformPage() {
+  const navigate = useNavigate();
+
   const [authUser, setAuthUser] = useState<{ id: string; email: string } | null>(null);
   const [snapshot, setSnapshot] = useState<PlatformSnapshot | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [tab, setTab] = useState<PlatformTab>('brands');
   const [toast, setToast] = useState('');
@@ -112,26 +117,56 @@ export function PlatformPage() {
     first_branch_pin: '1001',
   });
 
+  // One-time Credentials Summary Modal
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    title: string;
+    loginUrl: string;
+    email: string;
+    password?: string;
+    pin?: string;
+    brandId: string;
+  } | null>(null);
+
+  // Three-dot Brand Settings & Login Modal
+  const [settingsBrand, setSettingsBrand] = useState<PlatformBrandMetrics | null>(null);
+  const [brandHQAdmins, setBrandHQAdmins] = useState<Profile[]>([]);
+  const [loadingHQAdmins, setLoadingHQAdmins] = useState(false);
+  const [hqNewEmail, setHqNewEmail] = useState('');
+  const [hqNewPassword, setHqNewPassword] = useState('');
+  const [resetTarget, setResetTarget] = useState<Profile | null>(null);
+  const [resetPwd, setResetPwd] = useState('');
+
   const showToast = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast(''), 3000);
+    window.setTimeout(() => setToast(''), 3200);
   };
 
   const refresh = useCallback(async () => {
     setIsLoading(true);
+    setErrorMsg('');
     try {
-      const lookup = forceDemo
-        ? { profile: null, authUser: null }
-        : await getCurrentAuthAndProfile();
-      setProfile(lookup.profile);
+      const lookup = await getCurrentAuthAndProfile();
+      if (!lookup.authUser) {
+        navigate(`/login?next=${encodeURIComponent('/platform')}`, { replace: true });
+        return;
+      }
+      if (lookup.profile?.role !== 'platform_admin') {
+        if (lookup.profile?.role === 'branch_manager') {
+          navigate('/branch-hq', { replace: true });
+        } else {
+          navigate('/brand-hq', { replace: true });
+        }
+        return;
+      }
       setAuthUser(lookup.authUser);
-      const isPlatformOwner = lookup.profile?.role === 'platform_admin';
-      const data = await loadPlatformSnapshot(isPlatformOwner);
+      const data = await loadPlatformSnapshot();
       setSnapshot(data);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load platform data');
     } finally {
       setIsLoading(false);
     }
-  }, [forceDemo]);
+  }, [navigate]);
 
   useEffect(() => {
     document.title = 'Platform Owner Console — Self-Ordering Kiosk SaaS';
@@ -154,10 +189,30 @@ export function PlatformPage() {
     return { totalBrands, activeBrands, mrr, totalBranches, onlineKiosks, orders30d, infraCoveragePct };
   }, [snapshot]);
 
-  const handleCopySql = async (sql: string) => {
+  const openBrandSettings = async (entry: PlatformBrandMetrics) => {
+    setSettingsBrand(entry);
+    setResetTarget(null);
+    setHqNewEmail(entry.brand.owner_contact_email ?? '');
+    setHqNewPassword(generateStrongPassword(12));
+    if (!supabase) return;
+    setLoadingHQAdmins(true);
     try {
-      await navigator.clipboard.writeText(sql);
-      showToast('SQL copied to clipboard');
+      const { data } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('brand_id', entry.brand.id)
+        .eq('role', 'super_admin')
+        .order('created_at', { ascending: true });
+      setBrandHQAdmins((data ?? []) as Profile[]);
+    } finally {
+      setLoadingHQAdmins(false);
+    }
+  };
+
+  const handleCopy = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`${label} copied`);
     } catch {
       showToast('Select and copy manually');
     }
@@ -165,110 +220,107 @@ export function PlatformPage() {
 
   const handleCreateTenant = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!snapshot || !newTenant.name.trim() || !newTenant.slug.trim()) return;
+    if (!newTenant.name.trim() || !newTenant.slug.trim()) return;
     try {
-      if (snapshot.mode === 'supabase') {
-        const created = await createTenantBrandRemote(newTenant);
-        let accountNote = '';
-        if (newTenant.owner_contact_email.trim() && ownerInitialPassword.trim().length >= 8) {
-          try {
-            await createStaffAccount({
-              email: newTenant.owner_contact_email.trim(),
-              password: ownerInitialPassword.trim(),
-              full_name: `${newTenant.name.trim()} HQ`,
-              role: 'super_admin',
-              brand_id: created.id,
-            });
-            accountNote = ' + HQ login created!';
-          } catch (acctErr) {
-            accountNote = ` (Brand created; HQ login pending: ${
-              acctErr instanceof Error ? acctErr.message : 'deploy manage-staff-user'
-            })`;
-          }
+      const { brand: created } = await createTenantBrandRemote(newTenant);
+      let createdPwd: string | undefined;
+
+      if (newTenant.owner_contact_email.trim() && ownerInitialPassword.trim().length >= 8) {
+        try {
+          await createStaffAccount({
+            email: newTenant.owner_contact_email.trim(),
+            password: ownerInitialPassword.trim(),
+            full_name: `${newTenant.name.trim()} HQ`,
+            role: 'super_admin',
+            brand_id: created.id,
+          });
+          createdPwd = ownerInitialPassword.trim();
+        } catch (acctErr) {
+          showToast(
+            `Brand created, but HQ login failed: ${
+              acctErr instanceof Error ? acctErr.message : 'check manage-staff'
+            }`
+          );
         }
-        showToast(`Created "${newTenant.name}"${accountNote}`);
-        setOwnerInitialPassword('');
-        setShowCreateModal(false);
-        navigate(`/admin?brandId=${created.id}`);
-        return;
-      } else {
-        setSnapshot((prev) =>
-          prev
-            ? {
-                ...prev,
-                brands: [
-                  {
-                    brand: {
-                      id: `demo-${Date.now()}`,
-                      name: newTenant.name,
-                      slug: newTenant.slug,
-                      logo_url: null,
-                      primary_color: newTenant.primary_color,
-                      subscription_plan: newTenant.subscription_plan,
-                      monthly_fee_inr: newTenant.monthly_fee_inr,
-                      subscription_status: newTenant.subscription_status,
-                      max_branches: newTenant.max_branches,
-                      owner_contact_email: newTenant.owner_contact_email || null,
-                      next_billing_date: new Date(Date.now() + 30 * 86_400_000)
-                        .toISOString()
-                        .slice(0, 10),
-                      created_at: new Date().toISOString(),
-                    },
-                    branch_count: 1,
-                    active_branch_count: 1,
-                    online_kiosk_count: 0,
-                    menu_item_count: 0,
-                    today_orders: 0,
-                    orders_30d: 0,
-                    revenue_30d: 0,
-                    last_seen_at: null,
-                  },
-                  ...prev.brands,
-                ],
-              }
-            : prev
-        );
-        setShowCreateModal(false);
-        showToast(`Demo brand "${newTenant.name}" added`);
       }
+
+      setShowCreateModal(false);
+      setOwnerInitialPassword('');
+      setCreatedCredentials({
+        title: `${created.name} — Brand Created`,
+        loginUrl: `${window.location.origin}/login?next=/brand-hq`,
+        email: newTenant.owner_contact_email.trim(),
+        password: createdPwd,
+        pin: newTenant.first_branch_pin,
+        brandId: created.id,
+      });
+      await refresh();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to create brand');
     }
   };
 
+  const handleCreateHQLoginFromSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!settingsBrand || !hqNewEmail.trim() || hqNewPassword.length < 8) return;
+    try {
+      const created = await createStaffAccount({
+        email: hqNewEmail.trim(),
+        password: hqNewPassword,
+        full_name: `${settingsBrand.brand.name} HQ`,
+        role: 'super_admin',
+        brand_id: settingsBrand.brand.id,
+      });
+      setBrandHQAdmins((prev) => [...prev, created]);
+      setCreatedCredentials({
+        title: `${settingsBrand.brand.name} — Brand HQ Login Created`,
+        loginUrl: `${window.location.origin}/login?next=/brand-hq`,
+        email: created.email ?? hqNewEmail.trim(),
+        password: hqNewPassword,
+        brandId: settingsBrand.brand.id,
+      });
+      setSettingsBrand(null);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to create HQ login');
+    }
+  };
+
+  const handleResetHQPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget || resetPwd.length < 8) return;
+    try {
+      await resetStaffPassword({ user_id: resetTarget.id, password: resetPwd });
+      showToast(`Password reset for ${resetTarget.email}`);
+      setCreatedCredentials({
+        title: `Password Reset — ${resetTarget.email}`,
+        loginUrl: `${window.location.origin}/login?next=/brand-hq`,
+        email: resetTarget.email ?? '',
+        password: resetPwd,
+        brandId: settingsBrand?.brand.id ?? '',
+      });
+      setResetTarget(null);
+      setResetPwd('');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Reset failed');
+    }
+  };
+
   const handleUpdateSubscription = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!snapshot || !editingBrand) return;
+    if (!editingBrand) return;
     try {
-      if (snapshot.mode === 'supabase') {
-        await updateBrandSubscriptionRemote({
-          brandId: editingBrand.id,
-          subscription_plan: editingBrand.subscription_plan ?? 'trial',
-          monthly_fee_inr: Number(editingBrand.monthly_fee_inr ?? 0),
-          subscription_status: editingBrand.subscription_status ?? 'trial',
-          max_branches: Number(editingBrand.max_branches ?? 1),
-          next_billing_date: editingBrand.next_billing_date ?? null,
-          owner_contact_email: editingBrand.owner_contact_email ?? null,
-        });
-        showToast('Subscription updated');
-        setEditingBrand(null);
-        await refresh();
-      } else {
-        setSnapshot((prev) =>
-          prev
-            ? {
-                ...prev,
-                brands: prev.brands.map((entry) =>
-                  entry.brand.id === editingBrand.id
-                    ? { ...entry, brand: editingBrand }
-                    : entry
-                ),
-              }
-            : prev
-        );
-        setEditingBrand(null);
-        showToast('Demo subscription updated');
-      }
+      await updateBrandSubscriptionRemote({
+        brandId: editingBrand.id,
+        subscription_plan: editingBrand.subscription_plan ?? 'trial',
+        monthly_fee_inr: Number(editingBrand.monthly_fee_inr ?? 0),
+        subscription_status: editingBrand.subscription_status ?? 'trial',
+        max_branches: Number(editingBrand.max_branches ?? 1),
+        next_billing_date: editingBrand.next_billing_date ?? null,
+        owner_contact_email: editingBrand.owner_contact_email ?? null,
+      });
+      showToast('Subscription updated');
+      setEditingBrand(null);
+      await refresh();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Update failed');
     }
@@ -283,24 +335,10 @@ export function PlatformPage() {
       return;
     }
     try {
-      if (snapshot?.mode === 'supabase') {
-        await softDeleteBrandRemote(brand.id);
-        await refresh();
-      } else {
-        setSnapshot((prev) =>
-          prev
-            ? {
-                ...prev,
-                brands: prev.brands.filter((e) => e.brand.id !== brand.id),
-                trashedBrands: [
-                  { ...brand, deleted_at: new Date().toISOString() },
-                  ...prev.trashedBrands,
-                ],
-              }
-            : prev
-        );
-      }
+      await softDeleteBrandRemote(brand.id);
+      setSettingsBrand(null);
       showToast(`"${brand.name}" moved to 30-day Recycle Bin`);
+      await refresh();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to trash brand');
     }
@@ -308,20 +346,9 @@ export function PlatformPage() {
 
   const handleRestoreBrand = async (brand: Brand) => {
     try {
-      if (snapshot?.mode === 'supabase') {
-        await restoreBrandRemote(brand.id);
-        await refresh();
-      } else {
-        setSnapshot((prev) =>
-          prev
-            ? {
-                ...prev,
-                trashedBrands: prev.trashedBrands.filter((b) => b.id !== brand.id),
-              }
-            : prev
-        );
-      }
+      await restoreBrandRemote(brand.id);
       showToast(`Restored "${brand.name}"`);
+      await refresh();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to restore brand');
     }
@@ -336,20 +363,9 @@ export function PlatformPage() {
       return;
     }
     try {
-      if (snapshot?.mode === 'supabase') {
-        await permanentlyDeleteBrandRemote(brand.id);
-        await refresh();
-      } else {
-        setSnapshot((prev) =>
-          prev
-            ? {
-                ...prev,
-                trashedBrands: prev.trashedBrands.filter((b) => b.id !== brand.id),
-              }
-            : prev
-        );
-      }
+      await permanentlyDeleteBrandRemote(brand.id);
       showToast(`Permanently deleted "${brand.name}"`);
+      await refresh();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to permanently delete brand');
     }
@@ -360,25 +376,37 @@ export function PlatformPage() {
       return;
     }
     try {
-      if (snapshot?.mode === 'supabase') {
-        const res = await cleanupExpiredTrashRemote();
-        showToast(
-          `Purged ${res.brands_purged} brand(s) & ${res.branches_purged} branch(es)`
-        );
-        await refresh();
-      } else {
-        showToast('No expired items in demo mode');
-      }
+      const res = await cleanupExpiredTrashRemote();
+      showToast(`Purged ${res.brands_purged} brand(s) & ${res.branches_purged} branch(es)`);
+      await refresh();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Purge failed');
     }
   };
 
-  if (isLoading || !snapshot || !kpis) {
+  if (isLoading) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-slate-950 text-white">
         <Loader2 className="h-9 w-9 animate-spin text-rose-500" />
       </div>
+    );
+  }
+
+  if (errorMsg || !snapshot || !kpis) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-slate-950 p-6 text-white">
+        <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center">
+          <h1 className="text-xl font-extrabold">Platform Owner Console</h1>
+          <p className="mt-2 text-sm text-rose-400">{errorMsg || 'Unable to load console.'}</p>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            className="mt-4 rounded-xl bg-rose-600 px-5 py-2.5 text-xs font-bold text-white"
+          >
+            Retry
+          </button>
+        </div>
+      </main>
     );
   }
 
@@ -388,27 +416,18 @@ export function PlatformPage() {
       <header className="sticky top-0 z-20 border-b border-slate-800 bg-slate-900/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <Link
-              to="/"
-              className="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-600 text-white hover:bg-rose-700"
-            >
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-600 text-white">
               <ShieldCheck className="h-5 w-5" />
-            </Link>
+            </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-extrabold">Platform Owner Console</h1>
-                <span
-                  className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                    snapshot.mode === 'supabase'
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : 'bg-amber-500/20 text-amber-300'
-                  }`}
-                >
-                  {snapshot.mode === 'supabase' ? 'LIVE (platform_admin)' : 'DEMO PREVIEW'}
+                <span className="whitespace-nowrap rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                  {authUser?.email}
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Multi-tenant monitoring, kiosk uptime, billing & plans
+                All brands, outlets, kiosk uptime, billing &amp; Recycle Bin
               </p>
             </div>
           </div>
@@ -422,40 +441,24 @@ export function PlatformPage() {
               <RefreshCw className="h-3.5 w-3.5" />
               Refresh
             </button>
-            <Link
-              to="/"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-800 px-3 text-xs font-bold text-slate-200 hover:bg-slate-700"
+            <button
+              type="button"
+              onClick={async () => {
+                if (supabase) await supabase.auth.signOut();
+                navigate('/login', { replace: true });
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-500/20 px-3 text-xs font-bold text-rose-300 hover:bg-rose-500/30"
             >
-              <Home className="h-3.5 w-3.5" />
-              Setup Hub
-            </Link>
-            {profile ? (
-              <button
-                type="button"
-                onClick={async () => {
-                  if (supabase) await supabase.auth.signOut();
-                  window.location.href = '/login';
-                }}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-500/20 px-3 text-xs font-bold text-rose-300 hover:bg-rose-500/30"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Sign Out
-              </button>
-            ) : (
-              <Link
-                to="/login"
-                className="inline-flex min-h-[40px] items-center rounded-xl bg-white px-3 text-xs font-bold text-slate-900 hover:bg-slate-200"
-              >
-                Owner Login
-              </Link>
-            )}
+              <LogOut className="h-3.5 w-3.5" />
+              Sign Out
+            </button>
           </div>
         </div>
 
         {/* Tabs */}
         <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 sm:px-6">
           {[
-            { id: 'brands' as const, label: 'Brands & Billing', icon: Building2 },
+            { id: 'brands' as const, label: 'Brands & Outlets', icon: Building2 },
             { id: 'uptime' as const, label: 'Kiosk Uptime', icon: Activity },
             { id: 'pricing' as const, label: 'Pricing & Infra', icon: CreditCard },
             {
@@ -485,44 +488,6 @@ export function PlatformPage() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
-        {/* Helpful onboarding notice if signed in without platform_admin role */}
-        {authUser && profile?.role !== 'platform_admin' && (
-          <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200">
-            <div className="font-extrabold text-white">
-              Signed in as {authUser.email} — promote to <code>platform_admin</code> to unlock live
-              cross-brand control:
-            </div>
-            <p className="mt-1">
-              First run <code>supabase/platform_migration.sql</code> in Supabase SQL Editor, then
-              run:
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <code className="block flex-1 overflow-x-auto rounded-lg bg-slate-950 px-3 py-2 font-mono text-[11px] text-amber-300">
-                {`insert into public.profiles (id, email, full_name, role, brand_id) values ('${authUser.id}', '${authUser.email}', 'Platform Owner', 'platform_admin', null) on conflict (id) do update set role = 'platform_admin', brand_id = null;`}
-              </code>
-              <button
-                type="button"
-                onClick={() =>
-                  void handleCopySql(
-                    `insert into public.profiles (id, email, full_name, role, brand_id) values ('${authUser.id}', '${authUser.email}', 'Platform Owner', 'platform_admin', null) on conflict (id) do update set role = 'platform_admin', brand_id = null;`
-                  )
-                }
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-rose-600 px-3 font-bold text-white hover:bg-rose-700"
-              >
-                <Copy className="h-3.5 w-3.5" />
-                Copy SQL
-              </button>
-            </div>
-          </div>
-        )}
-
-        {snapshot.migrationMissing && (
-          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200">
-            Run <code>supabase/platform_migration.sql</code> in your Supabase SQL Editor once to
-            enable live subscription tracking and kiosk heartbeat monitoring.
-          </div>
-        )}
-
         {/* KPI Cards */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
@@ -558,23 +523,29 @@ export function PlatformPage() {
           </div>
         </section>
 
-        {/* TAB 1: BRANDS & BILLING */}
+        {/* TAB 1: BRANDS, OUTLETS & BILLING (directory strictly private to platform_admin!) */}
         {tab === 'brands' && (
-          <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-extrabold">All Tenant Brands</h2>
+                <h2 className="text-base font-extrabold">All Customer Brands &amp; Outlets</h2>
                 <p className="text-xs text-slate-400">
-                  Onboard new restaurant companies, manage monthly plans, or suspend overdue
-                  accounts (pauses their kiosks automatically).
+                  Private owner view. Open any brand's Brand HQ, any outlet's Branch HQ, or click
+                  ⋮ for login details &amp; settings.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => {
-                  const nextNum = 1001 + (snapshot?.brands.length ?? 0);
+                  const nextNum = 1001 + snapshot.kiosks.length;
+                  setOwnerInitialPassword(generateStrongPassword(12));
                   setNewTenant((prev) => ({
                     ...prev,
+                    name: '',
+                    slug: '',
+                    owner_contact_email: '',
+                    first_branch_name: 'Main Branch',
+                    first_branch_slug: '',
                     first_branch_pin: String(nextNum).padStart(4, '0'),
                   }));
                   setShowCreateModal(true);
@@ -586,107 +557,156 @@ export function PlatformPage() {
               </button>
             </div>
 
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[780px] text-left text-sm">
-                <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
-                  <tr>
-                    <th className="py-2.5 pr-3">Brand</th>
-                    <th className="py-2.5 pr-3">Plan & Fee</th>
-                    <th className="py-2.5 pr-3">Status</th>
-                    <th className="py-2.5 pr-3">Branches</th>
-                    <th className="py-2.5 pr-3">30d Usage</th>
-                    <th className="py-2.5 pr-3">Next Bill</th>
-                    <th className="py-2.5 text-right">Manage</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800">
-                  {snapshot.brands.map((entry) => {
-                    const b = entry.brand;
-                    const statusStyle =
-                      b.subscription_status === 'active'
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : b.subscription_status === 'trial'
-                          ? 'bg-sky-500/20 text-sky-300'
-                          : b.subscription_status === 'past_due'
-                            ? 'bg-amber-500/20 text-amber-300'
-                            : 'bg-rose-500/20 text-rose-300';
+            {snapshot.brands.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900 p-10 text-center text-sm text-slate-400">
+                No brands yet. Click <strong>+ Onboard New Brand</strong> above to add your first
+                restaurant client!
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {snapshot.brands.map((entry) => {
+                  const b = entry.brand;
+                  const brandOutlets = snapshot.kiosks.filter((k) => k.brand_id === b.id);
+                  const statusStyle =
+                    b.subscription_status === 'active'
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : b.subscription_status === 'trial'
+                        ? 'bg-sky-500/20 text-sky-300'
+                        : b.subscription_status === 'past_due'
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : 'bg-rose-500/20 text-rose-300';
 
-                    return (
-                      <tr key={b.id}>
-                        <td className="py-3 pr-3">
-                          <div className="font-bold text-white">{b.name}</div>
-                          <div className="text-xs text-slate-400">
-                            {b.owner_contact_email || b.slug}
-                          </div>
-                        </td>
-                        <td className="py-3 pr-3">
-                          <div className="font-bold capitalize text-slate-100">
-                            {b.subscription_plan ?? 'trial'}
-                          </div>
-                          <div className="text-xs text-emerald-400">
-                            {formatCurrency(Number(b.monthly_fee_inr ?? 0))}/mo
-                          </div>
-                        </td>
-                        <td className="py-3 pr-3">
-                          <span
-                            className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${statusStyle}`}
+                  return (
+                    <article
+                      key={b.id}
+                      className="rounded-2xl border border-slate-800 bg-slate-900 p-5"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-800 text-white"
+                            style={{ backgroundColor: b.logo_url ? '#ffffff' : b.primary_color }}
                           >
-                            {b.subscription_status ?? 'trial'}
-                          </span>
-                        </td>
-                        <td className="py-3 pr-3 text-xs font-semibold text-slate-300">
-                          {entry.branch_count} / {b.max_branches ?? 3}
-                          <div className="text-[11px] text-slate-400">
-                            {entry.online_kiosk_count} online
+                            {b.logo_url ? (
+                              <img src={b.logo_url} alt={b.name} className="h-full w-full object-cover" />
+                            ) : (
+                              <Building2 className="h-5 w-5" />
+                            )}
                           </div>
-                        </td>
-                        <td className="py-3 pr-3 text-xs text-slate-300">
-                          <div className="font-bold">{entry.orders_30d} orders</div>
-                          <div className="text-slate-400">
-                            {formatCurrency(entry.revenue_30d)} GMV
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-base font-extrabold text-white">{b.name}</h3>
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${statusStyle}`}
+                              >
+                                {b.subscription_status ?? 'trial'}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap gap-3 text-xs text-slate-400">
+                              <span className="font-mono">/{b.slug}</span>
+                              <span>
+                                <strong className="text-emerald-400">
+                                  {formatCurrency(Number(b.monthly_fee_inr ?? 0))}/mo
+                                </strong>
+                              </span>
+                              <span>
+                                {entry.branch_count} / {b.max_branches ?? 3} branches
+                              </span>
+                              <span>
+                                {entry.orders_30d} {entry.orders_30d === 1 ? 'order' : 'orders'} (30d)
+                              </span>
+                            </div>
                           </div>
-                        </td>
-                        <td className="py-3 pr-3 text-xs text-slate-300">
-                          {b.next_billing_date || '—'}
-                        </td>
-                        <td className="py-3 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <Link
-                              to={
-                                snapshot.mode === 'supabase'
-                                  ? `/admin?brandId=${b.id}`
-                                  : '/admin?demo=true'
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
-                            >
-                              <Store className="h-3.5 w-3.5" />
-                              Manage Brand HQ
-                            </Link>
-                            <button
-                              type="button"
-                              onClick={() => setEditingBrand(b)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-700"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                              Plan
-                            </button>
-                            <button
-                              type="button"
-                              title="Move to 30-day Recycle Bin"
-                              aria-label={`Move ${b.name} to Recycle Bin`}
-                              onClick={() => void handleTrashBrand(b)}
-                              className="inline-flex items-center rounded-lg bg-slate-800 p-1.5 text-slate-400 hover:bg-rose-900/60 hover:text-rose-300"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            to={`/brand-hq?brandId=${b.id}`}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 text-xs font-extrabold text-white hover:bg-rose-700"
+                          >
+                            <Building2 className="h-3.5 w-3.5" />
+                            Manage Brand HQ
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => setEditingBrand(b)}
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-slate-800 px-3 text-xs font-bold text-slate-200 hover:bg-slate-700"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            Plan
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Brand settings and login details for ${b.name}`}
+                            onClick={() => void openBrandSettings(entry)}
+                            className="flex h-[38px] w-[38px] items-center justify-center rounded-xl bg-slate-800 text-slate-200 hover:bg-slate-700"
+                          >
+                            <MoreVertical className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Outlet Sub-List (Moved from / into private /platform!) */}
+                      {brandOutlets.length > 0 && (
+                        <div className="mt-4 grid grid-cols-1 gap-2.5 border-t border-slate-800 pt-4 sm:grid-cols-2 lg:grid-cols-3">
+                          {brandOutlets.map((kiosk) => {
+                            const state = getUptimeState(kiosk.last_heartbeat_at);
+                            return (
+                              <div
+                                key={kiosk.branch_id}
+                                className="rounded-xl border border-slate-800 bg-slate-950 p-3"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="truncate text-sm font-bold text-white">
+                                      {kiosk.branch_name}
+                                    </div>
+                                    <div className="font-mono text-[11px] text-slate-500">
+                                      /{kiosk.slug}
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${state.color}`}
+                                  >
+                                    {state.online ? (
+                                      <Wifi className="h-2.5 w-2.5" />
+                                    ) : (
+                                      <WifiOff className="h-2.5 w-2.5" />
+                                    )}
+                                    {state.label}
+                                  </span>
+                                </div>
+                                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                  <Link
+                                    to={`/branch-hq?branchId=${kiosk.branch_id}`}
+                                    className="rounded-lg bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-slate-700"
+                                  >
+                                    Branch HQ
+                                  </Link>
+                                  <Link
+                                    to={`/kiosk/${kiosk.slug}`}
+                                    className="rounded-lg bg-rose-600/20 px-2.5 py-1 text-[11px] font-bold text-rose-300 hover:bg-rose-600/30"
+                                  >
+                                    Kiosk
+                                  </Link>
+                                  <Link
+                                    to={`/kitchen/${kiosk.slug}`}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-500/25"
+                                  >
+                                    <ChefHat className="h-3 w-3" />
+                                    KDS
+                                  </Link>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
 
@@ -764,12 +784,13 @@ export function PlatformPage() {
                     <li>• + {formatCurrency(plan.extraBranchFeeInr)} per extra branch</li>
                   )}
                   <li>• Bilingual EN / മലയാളം Kiosk + KDS</li>
-                  <li>• PDF & 58mm Bluetooth printing</li>
+                  <li>• PDF &amp; 58mm Bluetooth printing</li>
                 </ul>
               </div>
             ))}
           </div>
         )}
+
         {/* TAB 4: 30-DAY RECYCLE BIN */}
         {tab === 'bin' && (
           <section className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-5">
@@ -900,6 +921,223 @@ export function PlatformPage() {
         )}
       </main>
 
+      {/* THREE-DOT BRAND SETTINGS & LOGIN DETAILS MODAL */}
+      {settingsBrand && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-xs">
+          <div className="max-h-[92dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900 p-6 text-white shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-extrabold">{settingsBrand.brand.name} — Settings</h3>
+                <p className="text-xs text-slate-400">Brand HQ Login Details &amp; Controls</p>
+              </div>
+              <button type="button" onClick={() => setSettingsBrand(null)}>
+                <X className="h-5 w-5 text-slate-400" />
+              </button>
+            </div>
+
+            <div className="space-y-2 rounded-2xl bg-slate-950 p-3.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">Brand HQ Login URL</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopy(
+                      `${window.location.origin}/login?next=/brand-hq`,
+                      'Brand HQ Login URL'
+                    )
+                  }
+                  className="inline-flex items-center gap-1 font-bold text-rose-400"
+                >
+                  <Copy className="h-3 w-3" />
+                  Copy URL
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">Owner Contact Email</span>
+                <span className="font-semibold text-white">
+                  {settingsBrand.brand.owner_contact_email || '—'}
+                </span>
+              </div>
+            </div>
+
+            {/* Existing Brand HQ (super_admin) Logins */}
+            <div className="space-y-2">
+              <div className="text-xs font-bold uppercase text-slate-400">
+                Brand HQ Logins (super_admin)
+              </div>
+              {loadingHQAdmins ? (
+                <p className="text-xs text-slate-400">Loading logins...</p>
+              ) : brandHQAdmins.length === 0 ? (
+                <form
+                  onSubmit={(e) => void handleCreateHQLoginFromSettings(e)}
+                  className="space-y-2 rounded-2xl border border-slate-800 bg-slate-950 p-3.5"
+                >
+                  <p className="text-xs text-slate-400">
+                    No Brand HQ login yet. Create one right now:
+                  </p>
+                  <input
+                    required
+                    type="email"
+                    placeholder="HQ Email"
+                    value={hqNewEmail}
+                    onChange={(e) => setHqNewEmail(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs"
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      required
+                      minLength={8}
+                      placeholder="Password (min 8 chars)"
+                      value={hqNewPassword}
+                      onChange={(e) => setHqNewPassword(e.target.value)}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setHqNewPassword(generateStrongPassword(12))}
+                      className="rounded-lg bg-slate-800 px-2.5 text-[11px] font-bold text-slate-200"
+                    >
+                      New
+                    </button>
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full rounded-lg bg-rose-600 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                  >
+                    Create Brand HQ Login
+                  </button>
+                </form>
+              ) : (
+                <ul className="space-y-2">
+                  {brandHQAdmins.map((adm) => (
+                    <li
+                      key={adm.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs"
+                    >
+                      <span className="truncate font-semibold text-white">{adm.email}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetTarget(adm);
+                          setResetPwd(generateStrongPassword(12));
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 font-bold text-slate-200 hover:bg-slate-700"
+                      >
+                        <KeyRound className="h-3 w-3" />
+                        Reset Password
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {resetTarget && (
+              <form
+                onSubmit={(e) => void handleResetHQPassword(e)}
+                className="space-y-2 rounded-xl border border-slate-700 bg-slate-950 p-3"
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-300">
+                    New password for {resetTarget.email}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setResetPwd(generateStrongPassword(12))}
+                    className="font-bold text-rose-400"
+                  >
+                    Generate
+                  </button>
+                </div>
+                <input
+                  required
+                  minLength={8}
+                  value={resetPwd}
+                  onChange={(e) => setResetPwd(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs"
+                />
+                <button
+                  type="submit"
+                  className="w-full rounded-lg bg-rose-600 py-2 text-xs font-bold text-white"
+                >
+                  Save New Password
+                </button>
+              </form>
+            )}
+
+            <div className="grid grid-cols-2 gap-2 border-t border-slate-800 pt-3">
+              <Link
+                to={`/brand-hq?brandId=${settingsBrand.brand.id}`}
+                onClick={() => setSettingsBrand(null)}
+                className="flex min-h-[42px] items-center justify-center rounded-xl bg-white text-xs font-extrabold text-slate-900 hover:bg-slate-200"
+              >
+                Open Brand HQ
+              </Link>
+              <button
+                type="button"
+                onClick={() => void handleTrashBrand(settingsBrand.brand)}
+                className="flex min-h-[42px] items-center justify-center gap-1 rounded-xl bg-rose-500/20 text-xs font-bold text-rose-300 hover:bg-rose-500/30"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Move to Bin
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* One-Time Copy Credentials Modal */}
+      {createdCredentials && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-xs">
+          <div className="w-full max-w-md space-y-4 rounded-3xl border border-emerald-500/40 bg-slate-900 p-6 text-white shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-emerald-400">
+                {createdCredentials.title}
+              </h3>
+              <button type="button" onClick={() => setCreatedCredentials(null)}>
+                <X className="h-5 w-5 text-slate-400" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-300">
+              Save or send these login details now (passwords are hashed and not shown again):
+            </p>
+            <div className="space-y-1.5 rounded-2xl bg-slate-950 p-4 font-mono text-xs text-slate-200">
+              <div>URL: {createdCredentials.loginUrl}</div>
+              {createdCredentials.email && <div>Email: {createdCredentials.email}</div>}
+              {createdCredentials.password && <div>Password: {createdCredentials.password}</div>}
+              {createdCredentials.pin && <div>Branch PIN: {createdCredentials.pin}</div>}
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const lines = [
+                    `Login URL: ${createdCredentials.loginUrl}`,
+                    createdCredentials.email ? `Email: ${createdCredentials.email}` : '',
+                    createdCredentials.password ? `Password: ${createdCredentials.password}` : '',
+                    createdCredentials.pin ? `Branch PIN: ${createdCredentials.pin}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n');
+                  void handleCopy(lines, 'Login details');
+                }}
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-extrabold text-white hover:bg-emerald-500"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy Details
+              </button>
+              <Link
+                to={`/brand-hq?brandId=${createdCredentials.brandId}`}
+                onClick={() => setCreatedCredentials(null)}
+                className="flex min-h-[44px] items-center justify-center rounded-xl bg-rose-600 px-4 text-xs font-extrabold text-white hover:bg-rose-700"
+              >
+                Open Brand HQ
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Onboard New Brand Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-xs">
@@ -962,7 +1200,7 @@ export function PlatformPage() {
             </div>
             <input
               type="email"
-              placeholder="Owner Email (for HQ login & billing)"
+              placeholder="Brand HQ Owner Email (for login & billing)"
               value={newTenant.owner_contact_email}
               onChange={(e) =>
                 setNewTenant({ ...newTenant, owner_contact_email: e.target.value })
@@ -972,7 +1210,8 @@ export function PlatformPage() {
             <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
               <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-slate-300">
-                  Initial HQ Login Password <span className="font-normal text-slate-500">(optional)</span>
+                  Initial Brand HQ Password{' '}
+                  <span className="font-normal text-slate-500">(optional)</span>
                 </span>
                 <button
                   type="button"
@@ -1022,7 +1261,6 @@ export function PlatformPage() {
                 </label>
                 <input
                   type="number"
-                  placeholder="0"
                   value={newTenant.monthly_fee_inr}
                   onChange={(e) =>
                     setNewTenant({ ...newTenant, monthly_fee_inr: Number(e.target.value) })
@@ -1036,7 +1274,6 @@ export function PlatformPage() {
                 </label>
                 <input
                   type="number"
-                  placeholder="2"
                   value={newTenant.max_branches}
                   onChange={(e) =>
                     setNewTenant({ ...newTenant, max_branches: Number(e.target.value) })
@@ -1054,7 +1291,6 @@ export function PlatformPage() {
                   </label>
                   <input
                     required
-                    placeholder="Main Branch"
                     value={newTenant.first_branch_name}
                     onChange={(e) =>
                       setNewTenant({ ...newTenant, first_branch_name: e.target.value })
@@ -1068,7 +1304,6 @@ export function PlatformPage() {
                   </label>
                   <input
                     required
-                    placeholder="abc-main"
                     value={newTenant.first_branch_slug}
                     onChange={(e) =>
                       setNewTenant({ ...newTenant, first_branch_slug: e.target.value })
@@ -1081,7 +1316,6 @@ export function PlatformPage() {
                     4-digit PIN
                   </label>
                   <input
-                    placeholder="1001"
                     inputMode="numeric"
                     maxLength={6}
                     value={newTenant.first_branch_pin}
@@ -1097,7 +1331,7 @@ export function PlatformPage() {
               type="submit"
               className="min-h-[48px] w-full rounded-xl bg-rose-600 text-sm font-extrabold text-white hover:bg-rose-700"
             >
-              Create Brand & First Branch
+              Create Brand &amp; First Branch
             </button>
           </form>
         </div>

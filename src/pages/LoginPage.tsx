@@ -1,10 +1,32 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CheckCircle2, Eye, Home, Loader2, Lock, Mail } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, CheckCircle2, Home, Loader2, Lock, Mail } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+
+function getSafeNextPath(raw: string | null): string | null {
+  if (!raw) return null;
+  if (
+    raw.startsWith('/platform') ||
+    raw.startsWith('/brand-hq') ||
+    raw.startsWith('/branch-hq')
+  ) {
+    return raw;
+  }
+  return null;
+}
+
+function getRoleHome(role: string | null | undefined): string {
+  if (role === 'platform_admin') return '/platform';
+  if (role === 'super_admin') return '/brand-hq';
+  if (role === 'branch_manager') return '/branch-hq';
+  return '/brand-hq';
+}
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const nextPath = getSafeNextPath(searchParams.get('next'));
+
   const [mode, setMode] = useState<'login' | 'forgot'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -12,13 +34,39 @@ export function LoginPage() {
   const [info, setInfo] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
+  // If already signed in, jump directly to requested portal or role home
+  useEffect(() => {
+    document.title = 'Sign In — Self-Ordering Kiosk SaaS';
+    if (!isSupabaseConfigured || !supabase) return;
+    let active = true;
+    void supabase.auth.getSession().then(async ({ data: { session } }) => {
+      if (!active || !session?.user || !supabase) return;
+      const { data: roleRow } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', session.user.id)
+        .maybeSingle();
+      if (!active) return;
+      if (roleRow?.role) {
+        if (roleRow.role === 'branch_manager') {
+          navigate('/branch-hq', { replace: true });
+        } else {
+          navigate(nextPath || getRoleHome(roleRow.role), { replace: true });
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [navigate, nextPath]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setInfo('');
 
     if (!isSupabaseConfigured || !supabase) {
-      setError('Supabase is not configured in .env. Use Demo Preview below.');
+      setError('Supabase is not configured in .env.');
       return;
     }
 
@@ -38,12 +86,14 @@ export function LoginPage() {
           .select('role')
           .eq('id', authData.user.id)
           .maybeSingle();
-        if (roleRow?.role === 'platform_admin') {
-          navigate('/platform');
+        if (roleRow?.role === 'branch_manager') {
+          navigate('/branch-hq', { replace: true });
           return;
         }
+        navigate(nextPath || getRoleHome(roleRow?.role), { replace: true });
+        return;
       }
-      navigate('/admin');
+      navigate('/brand-hq', { replace: true });
     } finally {
       setIsLoading(false);
     }
@@ -89,17 +139,12 @@ export function LoginPage() {
         </div>
 
         <h1 className="mt-5 text-2xl font-extrabold text-slate-900">
-          {mode === 'login' ? 'Staff & HQ Login' : 'Reset Password'}
+          {mode === 'login' ? 'Account Sign In' : 'Reset Password'}
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          {mode === 'login' ? (
-            <>
-              Sign in for <code>platform_admin</code>, <code>super_admin</code>, or{' '}
-              <code>branch_manager</code> access.
-            </>
-          ) : (
-            'Enter your account email and we will send a secure password reset link.'
-          )}
+          {mode === 'login'
+            ? 'Sign in as Platform Owner, Brand HQ, or Branch Manager.'
+            : 'Enter your account email and we will send a secure password reset link.'}
         </p>
 
         {mode === 'login' ? (
@@ -121,7 +166,7 @@ export function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@yourbrand.com"
+                  placeholder="name@yourbrand.com"
                   className="w-full rounded-xl border border-slate-300 py-3 pl-10 pr-4 text-sm font-medium outline-none focus:border-rose-500"
                 />
               </div>
@@ -244,20 +289,10 @@ export function LoginPage() {
           </form>
         )}
 
-        <div className="mt-6 border-t border-slate-200 pt-5">
-          <button
-            type="button"
-            onClick={() => navigate('/admin?demo=true')}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-slate-50 px-4 text-xs font-extrabold text-slate-700 transition hover:border-slate-400 hover:bg-slate-100"
-          >
-            <Eye className="h-4 w-4" />
-            Open Admin Demo Preview (No Login Required)
-          </button>
-          <p className="mt-3 text-center text-[11px] leading-relaxed text-slate-500">
-            Forgot a client password? Admins can also reset passwords instantly from{' '}
-            <strong>Brand &amp; Staff</strong> inside <code>/admin</code>.
-          </p>
-        </div>
+        <p className="mt-6 border-t border-slate-200 pt-4 text-center text-[11px] leading-relaxed text-slate-500">
+          Need access? Ask your Brand HQ manager or Platform Owner to create or reset your login
+          inside Settings (⋮).
+        </p>
       </div>
     </main>
   );

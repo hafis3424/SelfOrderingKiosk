@@ -64,6 +64,8 @@ export interface MenuItem {
   description_en: string | null;
   description_ml: string | null;
   price: number;
+  original_price?: number;
+  offer_label?: string | null;
   image_url: string | null;
   is_veg: boolean;
   is_combo: boolean;
@@ -76,6 +78,8 @@ export interface BranchItemStatus {
   branch_id: string;
   item_id: string;
   is_available: boolean;
+  offer_price?: number | null;
+  offer_label?: string | null;
   updated_at: string;
 }
 

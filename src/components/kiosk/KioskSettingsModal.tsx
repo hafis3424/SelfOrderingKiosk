@@ -86,7 +86,7 @@ export function KioskSettingsModal({
     try {
       const ok = await verifyBranchPin(branch.slug, pin.trim());
       if (!ok) {
-        setError('Incorrect kiosk PIN (demo default: 1234).');
+        setError('Incorrect kiosk PIN.');
         return;
       }
       setUnlocked(true);
@@ -366,12 +366,12 @@ export function KioskSettingsModal({
                     Open Kitchen
                   </Link>
                   <Link
-                    to="/admin?demo=true"
+                    to="/brand-hq"
                     onClick={handleClose}
                     className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-800 hover:bg-slate-200"
                   >
                     <LayoutDashboard className="h-4 w-4 text-rose-600" />
-                    Open Admin
+                    Brand HQ
                   </Link>
                 </div>
               </div>
