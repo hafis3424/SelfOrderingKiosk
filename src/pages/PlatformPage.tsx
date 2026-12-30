@@ -203,7 +203,10 @@ export function PlatformPage() {
     return { totalBrands, activeBrands, mrr, totalBranches, onlineKiosks, orders30d, infraCoveragePct };
   }, [snapshot]);
 
-  const openBrandSettings = async (entry: PlatformBrandMetrics) => {
+  const openBrandSettings = async (
+    entry: PlatformBrandMetrics,
+    options?: { autoResetFirst?: boolean }
+  ) => {
     setSettingsBrand(entry);
     setResetTarget(null);
     setHqNewEmail(entry.brand.owner_contact_email ?? '');
@@ -217,7 +220,12 @@ export function PlatformPage() {
         .eq('brand_id', entry.brand.id)
         .eq('role', 'super_admin')
         .order('created_at', { ascending: true });
-      setBrandHQAdmins((data ?? []) as Profile[]);
+      const admins = (data ?? []) as Profile[];
+      setBrandHQAdmins(admins);
+      if (options?.autoResetFirst && admins.length > 0) {
+        setResetTarget(admins[0]);
+        setResetPwd(generateStrongPassword(12));
+      }
     } finally {
       setLoadingHQAdmins(false);
     }
@@ -664,6 +672,20 @@ export function PlatformPage() {
                             <Building2 className="h-3.5 w-3.5" />
                             Manage Brand HQ
                           </Link>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void openBrandSettings(entry, {
+                                autoResetFirst: (brandHQLoginCounts[b.id] ?? 0) > 0,
+                              })
+                            }
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                          >
+                            <KeyRound className="h-3.5 w-3.5 text-rose-600" />
+                            {(brandHQLoginCounts[b.id] ?? 0) > 0
+                              ? 'Reset Password'
+                              : 'Create HQ Login'}
+                          </button>
                           <button
                             type="button"
                             onClick={() => setEditingBrand(b)}
