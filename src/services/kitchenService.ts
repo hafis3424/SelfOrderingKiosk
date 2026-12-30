@@ -1,7 +1,7 @@
-import { DEMO_BRANCHES } from '../data/mockSeed';
+import { DEMO_BRANCHES, DEMO_BRAND } from '../data/mockSeed';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { useCartStore } from '../store/useCartStore';
-import type { Branch, Order, OrderStatus, OrderWithItems } from '../types/database';
+import type { Branch, Brand, Order, OrderStatus, OrderWithItems } from '../types/database';
 
 export async function verifyBranchPin(branchSlug: string, pin: string): Promise<boolean> {
   if (!isSupabaseConfigured || !supabase || !navigator.onLine) {
@@ -19,21 +19,54 @@ export async function verifyBranchPin(branchSlug: string, pin: string): Promise<
   }
 }
 
-export async function loadPublicBranches(): Promise<Branch[]> {
+export async function loadPublicDirectory(): Promise<{
+  brands: Brand[];
+  branches: Branch[];
+  source: 'supabase' | 'mock';
+}> {
   if (!isSupabaseConfigured || !supabase || !navigator.onLine) {
-    return DEMO_BRANCHES;
+    return { brands: [DEMO_BRAND], branches: DEMO_BRANCHES, source: 'mock' };
   }
   try {
-    const { data, error } = await supabase
-      .from('public_branches')
-      .select('*')
-      .eq('is_active', true)
-      .order('name', { ascending: true });
-    if (error || !data || data.length === 0) return DEMO_BRANCHES;
-    return data as Branch[];
+    const [brandsRes, branchesRes] = await Promise.all([
+      supabase
+        .from('brands')
+        .select('*')
+        .is('deleted_at', null)
+        .order('name', { ascending: true }),
+      supabase
+        .from('public_branches')
+        .select('*')
+        .eq('is_active', true)
+        .order('name', { ascending: true }),
+    ]);
+
+    if (brandsRes.error || branchesRes.error) {
+      // Fallback if deleted_at migration isn't present on an older DB
+      const fallbackBrands = await supabase
+        .from('brands')
+        .select('*')
+        .order('name', { ascending: true });
+      return {
+        brands: (fallbackBrands.data ?? [DEMO_BRAND]) as Brand[],
+        branches: (branchesRes.data ?? DEMO_BRANCHES) as Branch[],
+        source: 'supabase',
+      };
+    }
+
+    return {
+      brands: (brandsRes.data ?? []) as Brand[],
+      branches: (branchesRes.data ?? []) as Branch[],
+      source: 'supabase',
+    };
   } catch {
-    return DEMO_BRANCHES;
+    return { brands: [DEMO_BRAND], branches: DEMO_BRANCHES, source: 'mock' };
   }
+}
+
+export async function loadPublicBranches(): Promise<Branch[]> {
+  const { branches } = await loadPublicDirectory();
+  return branches;
 }
 
 export async function fetchKitchenOrders(

@@ -7,6 +7,8 @@ import {
   ChefHat,
   Copy,
   Edit3,
+  Eye,
+  EyeOff,
   Home,
   ImagePlus,
   KeyRound,
@@ -76,7 +78,21 @@ export function AdminPage() {
   const [editingItem, setEditingItem] = useState<Partial<MenuItem> | null>(null);
   const [editingCategory, setEditingCategory] = useState<Partial<Category> | null>(null);
   const [editingBranch, setEditingBranch] = useState<Partial<AdminBranchRecord> | null>(null);
+  const [branchManagerEmail, setBranchManagerEmail] = useState('');
+  const [branchManagerPassword, setBranchManagerPassword] = useState('');
+  const [revealedPinIds, setRevealedPinIds] = useState<Record<string, boolean>>({});
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+
+  const generateNextBranchPin = useCallback(() => {
+    const existing = [
+      ...(data?.branches ?? []),
+      ...(data?.trashedBranches ?? []),
+    ]
+      .map((b) => parseInt(b.kiosk_pin ?? '', 10))
+      .filter((n) => Number.isFinite(n) && n >= 1000 && n <= 9998);
+    const next = existing.length > 0 ? Math.max(...existing) + 1 : 1001;
+    return String(next).padStart(4, '0');
+  }, [data]);
 
   // Staff account creation & password reset modals
   const [showCreateStaffModal, setShowCreateStaffModal] = useState(false);
@@ -376,12 +392,13 @@ export function AdminPage() {
         .replace(/[^a-z0-9-]+/g, '-'),
       address: editingBranch.address?.trim() || null,
       upi_id: editingBranch.upi_id?.trim() || null,
-      kiosk_pin: editingBranch.kiosk_pin?.trim() || '1234',
+      kiosk_pin: editingBranch.kiosk_pin?.trim() || generateNextBranchPin(),
       is_active: editingBranch.is_active ?? true,
       created_at: editingBranch.created_at || new Date().toISOString(),
     };
 
     try {
+      const isNewBranch = !editingBranch.id;
       const saved =
         data.mode === 'supabase' ? await saveBranchRemote(branchRecord) : branchRecord;
       setData((prev) => {
@@ -394,8 +411,36 @@ export function AdminPage() {
             : [...prev.branches, saved],
         };
       });
+
+      let loginNote = '';
+      if (
+        isNewBranch &&
+        data.mode === 'supabase' &&
+        branchManagerEmail.trim() &&
+        branchManagerPassword.trim().length >= 8
+      ) {
+        try {
+          const staffCreated = await createStaffAccount({
+            email: branchManagerEmail.trim(),
+            password: branchManagerPassword.trim(),
+            full_name: `${saved.name} Manager`,
+            role: 'branch_manager',
+            brand_id: data.brand.id,
+            branch_id: saved.id,
+          });
+          setStaffProfiles((prev) => [...prev, staffCreated]);
+          loginNote = ' + Manager login created!';
+        } catch (acctErr) {
+          loginNote = ` (login pending: ${
+            acctErr instanceof Error ? acctErr.message : 'check manage-staff'
+          })`;
+        }
+      }
+
       setEditingBranch(null);
-      showToast('Branch saved');
+      setBranchManagerEmail('');
+      setBranchManagerPassword('');
+      showToast(`Branch saved${loginNote}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save branch');
     }
@@ -605,7 +650,7 @@ export function AdminPage() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-extrabold text-slate-900">
-                  {data.brand.name} Admin
+                  {data.brand.name} — Brand HQ
                 </h1>
                 <span
                   className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
@@ -614,7 +659,11 @@ export function AdminPage() {
                       : 'bg-amber-100 text-amber-800'
                   }`}
                 >
-                  {data.mode === 'supabase' ? `LIVE (${profile?.role})` : 'DEMO PREVIEW'}
+                  {data.mode === 'supabase'
+                    ? profile?.role === 'platform_admin'
+                      ? 'LIVE • Platform Owner'
+                      : `LIVE • ${profile?.role}`
+                    : 'DEMO PREVIEW'}
                 </span>
               </div>
               <p className="text-xs text-slate-500">
@@ -694,7 +743,7 @@ export function AdminPage() {
           {[
             { id: 'analytics' as const, label: 'Overview', icon: BarChart3, show: true },
             { id: 'stock' as const, label: 'Branch Stock', icon: ToggleRight, show: true },
-            { id: 'menu' as const, label: 'Global Menu', icon: UtensilsCrossed, show: isSuperAdmin },
+            { id: 'menu' as const, label: 'Brand Menu Template', icon: UtensilsCrossed, show: isSuperAdmin },
             { id: 'branches' as const, label: 'Branches', icon: MapPin, show: isSuperAdmin },
             { id: 'settings' as const, label: 'Brand & Staff', icon: Building2, show: isSuperAdmin },
           ]
@@ -1138,16 +1187,18 @@ export function AdminPage() {
               </div>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setBranchManagerEmail('');
+                  setBranchManagerPassword('');
                   setEditingBranch({
                     name: '',
                     slug: '',
                     address: '',
                     upi_id: '',
-                    kiosk_pin: '1234',
+                    kiosk_pin: generateNextBranchPin(),
                     is_active: true,
-                  })
-                }
+                  });
+                }}
                 className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-rose-600 px-4 text-xs font-extrabold text-white hover:bg-rose-700"
               >
                 <Plus className="h-4 w-4" />
@@ -1199,9 +1250,45 @@ export function AdminPage() {
                   {branch.address && (
                     <p className="mt-2 text-xs text-slate-500">{branch.address}</p>
                   )}
-                  <div className="mt-2 flex flex-wrap gap-3 text-[11px] font-semibold text-slate-500">
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-500">
                     <span>UPI: {branch.upi_id || '—'}</span>
-                    <span>PIN: ••••</span>
+                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-slate-800">
+                      PIN:{' '}
+                      {revealedPinIds[branch.id]
+                        ? branch.kiosk_pin || '—'
+                        : '••••'}
+                      <button
+                        type="button"
+                        aria-label={
+                          revealedPinIds[branch.id] ? 'Hide PIN' : 'Show PIN'
+                        }
+                        onClick={() =>
+                          setRevealedPinIds((prev) => ({
+                            ...prev,
+                            [branch.id]: !prev[branch.id],
+                          }))
+                        }
+                        className="ml-0.5 text-slate-500 hover:text-slate-900"
+                      >
+                        {revealedPinIds[branch.id] ? (
+                          <EyeOff className="h-3 w-3" />
+                        ) : (
+                          <Eye className="h-3 w-3" />
+                        )}
+                      </button>
+                      {revealedPinIds[branch.id] && branch.kiosk_pin && (
+                        <button
+                          type="button"
+                          aria-label="Copy PIN"
+                          onClick={() =>
+                            void handleCopyText(branch.kiosk_pin!, `${branch.name} PIN`)
+                          }
+                          className="text-rose-600 hover:text-rose-700"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
+                      )}
+                    </span>
                   </div>
                   <div className="mt-4 flex flex-wrap gap-2">
                     <Link
@@ -1760,7 +1847,19 @@ values ('USER_UUID', 'owner@example.com', 'Name', 'super_admin',
               required
               placeholder="Branch Name (e.g., Thrissur East)"
               value={editingBranch.name ?? ''}
-              onChange={(e) => setEditingBranch({ ...editingBranch, name: e.target.value })}
+              onChange={(e) => {
+                const name = e.target.value;
+                if (!editingBranch.id) {
+                  const autoSlug = `${data.brand.slug}-${name}`
+                    .toLowerCase()
+                    .trim()
+                    .replace(/[^a-z0-9]+/g, '-')
+                    .replace(/(^-|-$)/g, '');
+                  setEditingBranch({ ...editingBranch, name, slug: name ? autoSlug : '' });
+                } else {
+                  setEditingBranch({ ...editingBranch, name });
+                }
+              }}
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-rose-500"
             />
             <input
@@ -1783,15 +1882,63 @@ values ('USER_UUID', 'owner@example.com', 'Name', 'super_admin',
                 onChange={(e) => setEditingBranch({ ...editingBranch, upi_id: e.target.value })}
                 className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-rose-500"
               />
-              <input
-                placeholder="Kiosk PIN"
-                value={editingBranch.kiosk_pin ?? '1234'}
-                onChange={(e) =>
-                  setEditingBranch({ ...editingBranch, kiosk_pin: e.target.value })
-                }
-                className="rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm outline-none focus:border-rose-500"
-              />
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-slate-500">4-digit PIN</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingBranch({ ...editingBranch, kiosk_pin: generateNextBranchPin() })
+                    }
+                    className="font-bold text-rose-600 hover:text-rose-700"
+                  >
+                    Next PIN
+                  </button>
+                </div>
+                <input
+                  required
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="1001"
+                  value={editingBranch.kiosk_pin ?? ''}
+                  onChange={(e) =>
+                    setEditingBranch({ ...editingBranch, kiosk_pin: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-sm font-bold outline-none focus:border-rose-500"
+                />
+              </div>
             </div>
+            {!editingBranch.id && data.mode === 'supabase' && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                <div className="text-[11px] font-bold text-slate-600">
+                  Optional: Create Branch Manager Login
+                </div>
+                <input
+                  type="email"
+                  placeholder="Manager Email (optional)"
+                  value={branchManagerEmail}
+                  onChange={(e) => setBranchManagerEmail(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-rose-500"
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    minLength={8}
+                    placeholder="Initial Password (min 8 chars)"
+                    value={branchManagerPassword}
+                    onChange={(e) => setBranchManagerPassword(e.target.value)}
+                    className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-rose-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setBranchManagerPassword(generateStrongPassword(12))}
+                    className="rounded-lg bg-slate-900 px-3 text-[11px] font-bold text-white hover:bg-slate-800"
+                  >
+                    Generate
+                  </button>
+                </div>
+              </div>
+            )}
             <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
               <input
                 type="checkbox"

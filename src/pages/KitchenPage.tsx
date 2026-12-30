@@ -18,12 +18,12 @@ import {
 import { APP_CONFIG, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   fetchKitchenOrders,
-  loadPublicBranches,
+  loadPublicDirectory,
   updateKitchenOrderStatus,
   verifyBranchPin,
 } from '../services/kitchenService';
 import { useSettingsStore } from '../store/useSettingsStore';
-import type { Branch, OrderStatus, OrderWithItems } from '../types/database';
+import type { Branch, Brand, OrderStatus, OrderWithItems } from '../types/database';
 import { formatToken, localize } from '../utils/format';
 import { playOrderChime } from '../utils/sound';
 
@@ -44,6 +44,7 @@ export function KitchenPage() {
   const navigate = useNavigate();
   const { language, setLanguage } = useSettingsStore();
 
+  const [brands, setBrands] = useState<Brand[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
@@ -74,8 +75,16 @@ export function KitchenPage() {
   }, [branchSlug]);
 
   useEffect(() => {
-    void loadPublicBranches().then(setBranches);
+    void loadPublicDirectory().then((dir) => {
+      setBrands(dir.brands);
+      setBranches(dir.branches);
+    });
   }, []);
+
+  const brandNameById = useMemo(
+    () => new Map(brands.map((b) => [b.id, b.name])),
+    [brands]
+  );
 
   const currentBranch = useMemo(
     () =>
@@ -277,7 +286,9 @@ export function KitchenPage() {
                         : 'bg-slate-700 text-slate-200 hover:bg-slate-600'
                     }`}
                   >
-                    {b.name}
+                    {brandNameById.get(b.brand_id)
+                      ? `${brandNameById.get(b.brand_id)} — ${b.name}`
+                      : b.name}
                   </button>
                 ))}
               </div>
@@ -336,7 +347,9 @@ export function KitchenPage() {
               >
                 {branches.map((b) => (
                   <option key={b.id} value={b.slug}>
-                    {b.name}
+                    {brandNameById.get(b.brand_id)
+                      ? `${brandNameById.get(b.brand_id)} — ${b.name}`
+                      : b.name}
                   </option>
                 ))}
               </select>

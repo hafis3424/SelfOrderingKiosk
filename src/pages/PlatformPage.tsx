@@ -109,7 +109,7 @@ export function PlatformPage() {
     max_branches: 2,
     first_branch_name: 'Main Branch',
     first_branch_slug: '',
-    first_branch_pin: '1234',
+    first_branch_pin: '1001',
   });
 
   const showToast = (msg: string) => {
@@ -571,7 +571,14 @@ export function PlatformPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setShowCreateModal(true)}
+                onClick={() => {
+                  const nextNum = 1001 + (snapshot?.brands.length ?? 0);
+                  setNewTenant((prev) => ({
+                    ...prev,
+                    first_branch_pin: String(nextNum).padStart(4, '0'),
+                  }));
+                  setShowCreateModal(true);
+                }}
                 className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-rose-600 px-4 text-xs font-extrabold text-white hover:bg-rose-700"
               >
                 <Plus className="h-4 w-4" />
@@ -653,7 +660,7 @@ export function PlatformPage() {
                               className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
                             >
                               <Store className="h-3.5 w-3.5" />
-                              Manage
+                              Manage Brand HQ
                             </Link>
                             <button
                               type="button"
@@ -1047,7 +1054,9 @@ export function PlatformPage() {
                   className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs outline-none"
                 />
                 <input
-                  placeholder="PIN"
+                  placeholder="4-digit PIN"
+                  inputMode="numeric"
+                  maxLength={6}
                   value={newTenant.first_branch_pin}
                   onChange={(e) =>
                     setNewTenant({ ...newTenant, first_branch_pin: e.target.value })
