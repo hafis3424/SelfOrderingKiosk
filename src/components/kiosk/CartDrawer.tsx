@@ -104,6 +104,7 @@ export function CartDrawer({
                     <button
                       type="button"
                       onClick={() => onDecrementItem(item.id)}
+                      aria-label={`Remove one ${item.name_en}`}
                       className="flex h-9 w-9 items-center justify-center rounded-lg text-rose-600 transition hover:bg-rose-50"
                     >
                       <Minus className="h-4 w-4" />
@@ -114,6 +115,7 @@ export function CartDrawer({
                     <button
                       type="button"
                       onClick={() => onAddItem(item)}
+                      aria-label={`Add one more ${item.name_en}`}
                       className="flex h-9 w-9 items-center justify-center rounded-lg bg-rose-600 text-white transition hover:bg-rose-700"
                     >
                       <Plus className="h-4 w-4" />

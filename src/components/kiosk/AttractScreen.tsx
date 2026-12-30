@@ -97,7 +97,7 @@ export function AttractScreen({
       <div className="relative z-10 mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-6 py-8 text-center">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-amber-100 backdrop-blur-sm">
           <Sparkles className="h-3.5 w-3.5" />
-          Self-Ordering Kiosk
+          {t.kioskLabel}
         </span>
 
         <h1 className="mt-5 text-4xl font-extrabold leading-tight tracking-tight sm:text-6xl">

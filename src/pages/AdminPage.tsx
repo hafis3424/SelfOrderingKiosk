@@ -666,6 +666,7 @@ export function AdminPage() {
                     </span>
                     <button
                       type="button"
+                      aria-label={`Edit category ${cat.name_en}`}
                       onClick={() => setEditingCategory(cat)}
                       className="text-slate-500 hover:text-slate-900"
                     >
@@ -673,6 +674,7 @@ export function AdminPage() {
                     </button>
                     <button
                       type="button"
+                      aria-label={`Delete category ${cat.name_en}`}
                       onClick={() => void handleDeleteCategory(cat.id)}
                       className="text-slate-400 hover:text-rose-600"
                     >
@@ -779,6 +781,7 @@ export function AdminPage() {
                             <div className="inline-flex gap-1.5">
                               <button
                                 type="button"
+                                aria-label={`Edit ${item.name_en}`}
                                 onClick={() => setEditingItem(item)}
                                 className="rounded-lg bg-slate-100 p-2 text-slate-700 hover:bg-slate-200"
                               >
@@ -786,6 +789,7 @@ export function AdminPage() {
                               </button>
                               <button
                                 type="button"
+                                aria-label={`Delete ${item.name_en}`}
                                 onClick={() => void handleDeleteItem(item.id)}
                                 className="rounded-lg bg-slate-100 p-2 text-slate-500 hover:bg-rose-100 hover:text-rose-700"
                               >
@@ -845,6 +849,7 @@ export function AdminPage() {
                     </div>
                     <button
                       type="button"
+                      aria-label={`Edit branch ${branch.name}`}
                       onClick={() => setEditingBranch(branch)}
                       className="rounded-lg bg-slate-100 p-2 text-slate-600 hover:bg-slate-200"
                     >

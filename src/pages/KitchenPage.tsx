@@ -228,12 +228,18 @@ export function KitchenPage() {
 
           <form onSubmit={(e) => void handleUnlock(e)} className="mt-6 space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-400">
+              <label
+                htmlFor="kitchen-pin-input"
+                className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-400"
+              >
                 Enter Branch PIN
               </label>
               <input
+                id="kitchen-pin-input"
+                name="kitchen-pin"
                 type="password"
                 inputMode="numeric"
+                autoComplete="one-time-code"
                 autoFocus
                 maxLength={8}
                 value={pinInput}
@@ -476,10 +482,16 @@ export function KitchenPage() {
                               className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
                                 order.payment_status === 'paid'
                                   ? 'bg-emerald-500/20 text-emerald-300'
-                                  : 'bg-amber-500/20 text-amber-300'
+                                  : order.payment_method === 'upi'
+                                    ? 'bg-sky-500/20 text-sky-300'
+                                    : 'bg-amber-500/20 text-amber-300'
                               }`}
                             >
-                              {order.payment_status === 'paid' ? 'PAID' : 'UNPAID'}
+                              {order.payment_status === 'paid'
+                                ? 'PAID'
+                                : order.payment_method === 'upi'
+                                  ? 'UPI PENDING'
+                                  : 'UNPAID'}
                             </span>
                           </div>
                         </div>

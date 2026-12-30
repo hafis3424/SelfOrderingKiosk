@@ -1,6 +1,7 @@
 import type { Language } from '../types/database';
 
 export interface KioskCopy {
+  kioskLabel: string;
   brandTagline: string;
   tapToOrder: string;
   dineIn: string;
@@ -62,6 +63,7 @@ export interface KioskCopy {
 
 export const KIOSK_TRANSLATIONS: Record<Language, KioskCopy> = {
   en: {
+    kioskLabel: 'Self-Ordering Kiosk',
     brandTagline: 'Freshly prepared. Ready in minutes.',
     tapToOrder: 'TAP TO ORDER',
     dineIn: 'Dine-In',
@@ -121,6 +123,7 @@ export const KIOSK_TRANSLATIONS: Record<Language, KioskCopy> = {
     switchToStart: 'Home',
   },
   ml: {
+    kioskLabel: 'സെൽഫ്-ഓർഡറിംഗ് കിയോസ്ക്',
     brandTagline: 'ചൂടോടെ, വേഗത്തിൽ തയ്യാറാക്കുന്നത്.',
     tapToOrder: 'ഓർഡർ ചെയ്യാൻ ടാപ്പ് ചെയ്യുക',
     dineIn: 'ഡൈൻ-ഇൻ',

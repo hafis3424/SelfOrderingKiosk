@@ -59,13 +59,19 @@ export function LoginPage() {
 
         <form onSubmit={(e) => void handleLogin(e)} className="mt-6 space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">
+            <label
+              htmlFor="login-email"
+              className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500"
+            >
               Email Address
             </label>
             <div className="relative">
               <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
+                id="login-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -76,13 +82,19 @@ export function LoginPage() {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">
+            <label
+              htmlFor="login-password"
+              className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500"
+            >
               Password
             </label>
             <div className="relative">
               <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
+                id="login-password"
+                name="password"
                 type="password"
+                autoComplete="current-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

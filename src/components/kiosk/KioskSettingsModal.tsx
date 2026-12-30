@@ -144,14 +144,20 @@ export function KioskSettingsModal({
                   <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
                     <Lock className="h-6 w-6" />
                   </div>
-                  <p className="mt-2 text-sm font-semibold text-slate-700">
+                  <label
+                    htmlFor="kiosk-settings-pin"
+                    className="mt-2 block text-sm font-semibold text-slate-700"
+                  >
                     Enter Branch Kiosk PIN to unlock settings
-                  </p>
+                  </label>
                 </div>
 
                 <input
+                  id="kiosk-settings-pin"
+                  name="kiosk-pin"
                   type="password"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   autoFocus
                   maxLength={8}
                   value={pin}
@@ -285,7 +291,7 @@ export function KioskSettingsModal({
                     Open Kitchen
                   </Link>
                   <Link
-                    to="/admin"
+                    to="/admin?demo=true"
                     onClick={handleClose}
                     className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-800 hover:bg-slate-200"
                   >
