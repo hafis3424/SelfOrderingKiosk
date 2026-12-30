@@ -9,7 +9,7 @@ import { KioskSettingsModal } from '../components/kiosk/KioskSettingsModal';
 import { MenuBrowser } from '../components/kiosk/MenuBrowser';
 import { UpsellModal } from '../components/kiosk/UpsellModal';
 import { useKioskLock } from '../hooks/useKioskLock';
-import { APP_CONFIG } from '../lib/supabase';
+import { APP_CONFIG, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   flushOfflineOrderQueue,
   loadKioskMenu,
@@ -43,6 +43,7 @@ export function KioskPage() {
     addItem,
     decrementItem,
     clearCart,
+    syncCartWithMenu,
     getOrCreateIdempotencyKey,
     resetIdempotencyKey,
   } = useCartStore();
@@ -65,8 +66,20 @@ export function KioskPage() {
   } | null>(null);
   const [activeIdempotencyKey, setActiveIdempotencyKey] = useState('');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [stockNotice, setStockNotice] = useState('');
+  const stockNoticeTimerRef = useRef<number | null>(null);
   const logoTapCountRef = useRef(0);
   const logoTapTimerRef = useRef<number | null>(null);
+
+  const showStockNotice = useCallback((msg: string) => {
+    setStockNotice(msg);
+    if (stockNoticeTimerRef.current) {
+      window.clearTimeout(stockNoticeTimerRef.current);
+    }
+    stockNoticeTimerRef.current = window.setTimeout(() => {
+      setStockNotice('');
+    }, 4500);
+  }, []);
 
   const handleLogoTap = useCallback(() => {
     logoTapCountRef.current += 1;
@@ -133,6 +146,123 @@ export function KioskPage() {
     }, 60_000);
     return () => window.clearInterval(heartbeat);
   }, [branchSlug]);
+
+  // Silent live menu/stock/offer refresh (Realtime + 10s fallback polling + focus sync)
+  const refreshMenuSilently = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    try {
+      const fresh = await loadKioskMenu(branchSlug);
+      // Never overwrite live Supabase data with mock fallback on a transient blip
+      setMenuData((prev) => {
+        if (prev?.source === 'supabase' && fresh.source !== 'supabase') {
+          return prev;
+        }
+        return fresh;
+      });
+      if (fresh.source === 'supabase') {
+        const nextUnavailable = new Set(fresh.unavailableItemIds);
+        const { removedNames, priceUpdated } = syncCartWithMenu(
+          fresh.menuItems,
+          nextUnavailable
+        );
+        if (removedNames.length > 0) {
+          showStockNotice(
+            `${removedNames.join(', ')} just sold out and was removed from your cart.`
+          );
+        } else if (priceUpdated) {
+          showStockNotice('Cart prices updated with the latest branch offers.');
+        }
+      }
+    } catch {
+      // Ignore silent refresh errors on intermittent connections
+    }
+  }, [branchSlug, syncCartWithMenu, showStockNotice]);
+
+  useEffect(() => {
+    if (!menuData?.branch.id || !menuData?.brand.id) return;
+    const branchId = menuData.branch.id;
+    const brandId = menuData.brand.id;
+
+    let debounceTimer: number | null = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        void refreshMenuSilently();
+      }, 200);
+    };
+
+    // 1. Instant Supabase Realtime push (works < 1s once kiosk_realtime_migration.sql is run)
+    const channel =
+      isSupabaseConfigured && supabase
+        ? supabase
+            .channel(`kiosk-live-${branchId}`)
+            .on(
+              'postgres_changes',
+              {
+                event: '*',
+                schema: 'public',
+                table: 'branch_item_status',
+                filter: `branch_id=eq.${branchId}`,
+              },
+              scheduleRefresh
+            )
+            .on(
+              'postgres_changes',
+              {
+                event: '*',
+                schema: 'public',
+                table: 'menu_items',
+                filter: `brand_id=eq.${brandId}`,
+              },
+              scheduleRefresh
+            )
+            .on(
+              'postgres_changes',
+              {
+                event: '*',
+                schema: 'public',
+                table: 'categories',
+                filter: `brand_id=eq.${brandId}`,
+              },
+              scheduleRefresh
+            )
+            .on(
+              'postgres_changes',
+              {
+                event: '*',
+                schema: 'public',
+                table: 'brands',
+                filter: `id=eq.${brandId}`,
+              },
+              scheduleRefresh
+            )
+            .subscribe()
+        : null;
+
+    // 2. Resilient 10-second fallback polling in case WebSocket drops on café Wi-Fi
+    const poll = window.setInterval(() => {
+      void refreshMenuSilently();
+    }, 10_000);
+
+    // 3. Refresh immediately when window/tab regains focus
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshMenuSilently();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    return () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      window.clearInterval(poll);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      if (channel && supabase) {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [menuData?.branch.id, menuData?.brand.id, refreshMenuSilently]);
 
   const unavailableSet = useMemo(
     () => new Set(menuData?.unavailableItemIds ?? []),
@@ -241,7 +371,9 @@ export function KioskPage() {
     setIsUpsellOpen(false);
     setIsCheckoutOpen(false);
     setSelectedCategoryId('all');
-    setStep('attract');
+    // Return straight to the menu items screen (with empty cart).
+    // The initial welcome/attract screen is only shown on first kiosk boot.
+    setStep('menu');
   }, [clearCart, resetIdempotencyKey]);
 
   const handleSwitchBranch = (newSlug: string) => {
@@ -444,6 +576,16 @@ export function KioskPage() {
         onSwitchBranch={handleSwitchBranch}
         onClose={() => setIsSettingsOpen(false)}
       />
+
+      {stockNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print fixed left-1/2 top-20 z-50 w-[92%] max-w-md -translate-x-1/2 rounded-2xl bg-slate-900 px-4 py-3 text-center text-xs font-bold text-white shadow-xl"
+        >
+          {stockNotice}
+        </div>
+      )}
     </>
   );
 }

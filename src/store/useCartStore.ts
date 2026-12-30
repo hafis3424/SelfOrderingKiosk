@@ -28,6 +28,10 @@ interface CartState {
   decrementItem: (itemId: string) => void;
   removeItem: (itemId: string) => void;
   clearCart: () => void;
+  syncCartWithMenu: (
+    menuItems: MenuItem[],
+    unavailableIds: Set<string>
+  ) => { removedNames: string[]; priceUpdated: boolean };
   getOrCreateIdempotencyKey: () => string;
   resetIdempotencyKey: () => void;
   allocateLocalToken: (branchId: string) => number;
@@ -99,6 +103,47 @@ export const useCartStore = create<CartState>()(
         })),
 
       clearCart: () => set({ items: [], checkoutIdempotencyKey: null }),
+
+      syncCartWithMenu: (menuItems, unavailableIds) => {
+        const itemMap = new Map(menuItems.map((m) => [m.id, m]));
+        const current = get().items;
+        if (current.length === 0) {
+          return { removedNames: [], priceUpdated: false };
+        }
+
+        const removedNames: string[] = [];
+        let priceUpdated = false;
+        let changed = false;
+        const nextItems: CartItem[] = [];
+
+        for (const ci of current) {
+          const fresh = itemMap.get(ci.item.id);
+          if (!fresh || !fresh.is_active || unavailableIds.has(ci.item.id)) {
+            removedNames.push(ci.item.name_en);
+            changed = true;
+            continue;
+          }
+          if (
+            fresh.price !== ci.item.price ||
+            fresh.original_price !== ci.item.original_price ||
+            fresh.offer_label !== ci.item.offer_label ||
+            fresh.name_en !== ci.item.name_en ||
+            fresh.name_ml !== ci.item.name_ml
+          ) {
+            priceUpdated = true;
+            changed = true;
+            nextItems.push({ ...ci, item: fresh });
+          } else {
+            nextItems.push(ci);
+          }
+        }
+
+        if (changed) {
+          set({ items: nextItems, checkoutIdempotencyKey: null });
+        }
+
+        return { removedNames, priceUpdated };
+      },
 
       getOrCreateIdempotencyKey: () => {
         const current = get().checkoutIdempotencyKey;
