@@ -4,7 +4,6 @@ import {
   BarChart3,
   Building2,
   CheckCircle2,
-  ChefHat,
   Copy,
   Edit3,
   Eye,
@@ -963,19 +962,6 @@ export function AdminPage() {
                           className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-slate-800"
                         >
                           Manage Branch
-                        </Link>
-                        <Link
-                          to={`/kiosk/${branch.slug}`}
-                          className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
-                        >
-                          Kiosk
-                        </Link>
-                        <Link
-                          to={`/kitchen/${branch.slug}`}
-                          className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100"
-                        >
-                          <ChefHat className="h-3 w-3" />
-                          KDS
                         </Link>
                       </div>
                     </div>

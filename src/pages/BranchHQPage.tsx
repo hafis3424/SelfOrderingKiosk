@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -162,6 +162,70 @@ export function BranchHQPage() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Event-driven Supabase Realtime sync — refreshes silently ONLY when data actually changes (no polling!)
+  const refreshSilentlyRef = useRef<() => Promise<void>>(async () => {});
+  refreshSilentlyRef.current = async () => {
+    if (!profile || !data?.branch.id) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    try {
+      const snapshot = await loadBranchHQData({
+        profile,
+        requestedBranchId: data.branch.id,
+      });
+      setData(snapshot);
+    } catch {
+      // Keep current snapshot on transient network blips
+    }
+  };
+
+  useEffect(() => {
+    if (!profile || !data?.branch.id || !data?.brand.id || !supabase) return;
+    const branchId = data.branch.id;
+    const brandId = data.brand.id;
+
+    let debounceTimer: number | null = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        void refreshSilentlyRef.current();
+      }, 250);
+    };
+
+    const channel = supabase
+      .channel(`branch-hq-live-${branchId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders', filter: `branch_id=eq.${branchId}` },
+        scheduleRefresh
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'branch_item_status',
+          filter: `branch_id=eq.${branchId}`,
+        },
+        scheduleRefresh
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'menu_items', filter: `brand_id=eq.${brandId}` },
+        scheduleRefresh
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'categories', filter: `brand_id=eq.${brandId}` },
+        scheduleRefresh
+      )
+      .subscribe();
+
+    return () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      void supabase?.removeChannel(channel);
+    };
+  }, [profile, data?.branch.id, data?.brand.id]);
 
   const statusMap = useMemo(() => {
     const m = new Map<string, BranchItemStatus>();
