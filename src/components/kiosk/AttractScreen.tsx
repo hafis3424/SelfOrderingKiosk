@@ -9,6 +9,7 @@ interface AttractScreenProps {
   language: Language;
   orderType: OrderType;
   isOffline: boolean;
+  isLocked: boolean;
   onLanguageChange: (lang: Language) => void;
   onOrderTypeChange: (type: OrderType) => void;
   onStartOrder: () => void;
@@ -23,6 +24,7 @@ export function AttractScreen({
   language,
   orderType,
   isOffline,
+  isLocked,
   onLanguageChange,
   onOrderTypeChange,
   onStartOrder,
@@ -32,7 +34,7 @@ export function AttractScreen({
   const t = KIOSK_TRANSLATIONS[language];
 
   return (
-    <section className="no-print relative flex min-h-screen flex-col overflow-hidden bg-gradient-to-br from-rose-700 via-rose-600 to-orange-500 text-white">
+    <section className="no-print relative flex min-h-screen select-none flex-col overflow-hidden bg-gradient-to-br from-rose-700 via-rose-600 to-orange-500 text-white">
       {/* Decorative soft glow circles */}
       <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-amber-300/25 blur-3xl" />
       <div className="pointer-events-none absolute -bottom-32 -left-24 h-96 w-96 rounded-full bg-rose-950/35 blur-3xl" />
@@ -150,8 +152,8 @@ export function AttractScreen({
         </button>
       </div>
 
-      {/* Subtle Branch Switcher for Multi-Branch Testing */}
-      {allBranches.length > 1 && (
+      {/* Subtle Branch Switcher for Multi-Branch Testing (hidden when device is locked/paired) */}
+      {!isLocked && allBranches.length > 1 && (
         <footer className="relative z-10 flex flex-wrap items-center justify-center gap-2 px-5 pb-6 text-xs text-rose-100">
           <span className="font-semibold opacity-80">{t.changeBranch}:</span>
           {allBranches.map((b) => (

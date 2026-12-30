@@ -1,18 +1,26 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Bluetooth,
   ChefHat,
   FileText,
   LayoutDashboard,
   Lock,
+  Maximize2,
+  Minimize2,
   Printer,
   Settings,
+  Unlink,
   X,
 } from 'lucide-react';
 import { verifyBranchPin } from '../../services/kitchenService';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import type { Branch, Brand, PrinterMode } from '../../types/database';
+import {
+  enterFullscreen,
+  exitFullscreen,
+  isFullscreenActive,
+} from '../../utils/fullscreen';
 import {
   buildTestOrder,
   getPairedPrinterName,
@@ -39,7 +47,14 @@ export function KioskSettingsModal({
   onSwitchBranch,
   onClose,
 }: KioskSettingsModalProps) {
-  const { printerMode, setPrinterMode } = useSettingsStore();
+  const navigate = useNavigate();
+  const {
+    printerMode,
+    setPrinterMode,
+    isDevicePaired,
+    pairedBranchSlug,
+    unpairDevice,
+  } = useSettingsStore();
 
   const [pin, setPin] = useState('');
   const [unlocked, setUnlocked] = useState(false);
@@ -48,6 +63,7 @@ export function KioskSettingsModal({
   const [statusMessage, setStatusMessage] = useState('');
   const [pairedName, setPairedName] = useState<string | null>(getPairedPrinterName());
   const [isPrintingTest, setIsPrintingTest] = useState(false);
+  const [inFullscreen, setInFullscreen] = useState(isFullscreenActive());
 
   if (!isOpen) return null;
 
@@ -249,6 +265,65 @@ export function KioskSettingsModal({
                 {statusMessage && (
                   <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
                     {statusMessage}
+                  </p>
+                )}
+
+                {/* Fullscreen & Device Pairing Controls */}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (isFullscreenActive()) {
+                        await exitFullscreen();
+                        setInFullscreen(false);
+                      } else {
+                        const ok = await enterFullscreen();
+                        setInFullscreen(ok);
+                      }
+                    }}
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white hover:bg-slate-800"
+                  >
+                    {inFullscreen ? (
+                      <>
+                        <Minimize2 className="h-4 w-4" />
+                        Exit Fullscreen
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 className="h-4 w-4" />
+                        Enter Fullscreen
+                      </>
+                    )}
+                  </button>
+
+                  {isDevicePaired ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        unpairDevice();
+                        void exitFullscreen();
+                        handleClose();
+                        navigate('/');
+                      }}
+                      className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                    >
+                      <Unlink className="h-4 w-4" />
+                      Unpair Device
+                    </button>
+                  ) : (
+                    <Link
+                      to="/"
+                      onClick={handleClose}
+                      className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      Device Setup
+                    </Link>
+                  )}
+                </div>
+
+                {isDevicePaired && (
+                  <p className="rounded-lg bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                    Locked to branch: <span className="font-mono">{pairedBranchSlug}</span> (auto-opens on boot)
                   </p>
                 )}
 

@@ -8,6 +8,7 @@ import { ConfirmationScreen } from '../components/kiosk/ConfirmationScreen';
 import { KioskSettingsModal } from '../components/kiosk/KioskSettingsModal';
 import { MenuBrowser } from '../components/kiosk/MenuBrowser';
 import { UpsellModal } from '../components/kiosk/UpsellModal';
+import { useKioskLock } from '../hooks/useKioskLock';
 import { APP_CONFIG } from '../lib/supabase';
 import {
   flushOfflineOrderQueue,
@@ -22,6 +23,7 @@ import {
 } from '../store/useCartStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import type { MenuItem, OrderWithItems } from '../types/database';
+import { enterFullscreen } from '../utils/fullscreen';
 
 type KioskStep = 'attract' | 'menu' | 'confirmation';
 
@@ -29,7 +31,8 @@ export function KioskPage() {
   const { branchSlug = APP_CONFIG.defaultBranchSlug } = useParams();
   const navigate = useNavigate();
 
-  const { language, setLanguage, setDefaultBranchSlug } = useSettingsStore();
+  const { language, setLanguage, setDefaultBranchSlug, isDevicePaired } =
+    useSettingsStore();
   const {
     items: cartItems,
     orderType,
@@ -235,6 +238,46 @@ export function KioskPage() {
     navigate(`/kiosk/${newSlug}`);
   };
 
+  // Back-button trap + context menu lock + 90s idle timeout on abandoned menu sessions
+  const handleBackAttempt = useCallback(() => {
+    if (isSettingsOpen) {
+      setIsSettingsOpen(false);
+      return;
+    }
+    if (isCheckoutOpen) {
+      setIsCheckoutOpen(false);
+      return;
+    }
+    if (isUpsellOpen) {
+      setIsUpsellOpen(false);
+      setActiveUpsellSuggestions([]);
+      return;
+    }
+    if (isCartOpen) {
+      setIsCartOpen(false);
+      return;
+    }
+    if (step === 'menu') {
+      setStep('attract');
+    }
+    // When on 'attract' or 'confirmation', intentionally stay inside the kiosk!
+  }, [isSettingsOpen, isCheckoutOpen, isUpsellOpen, isCartOpen, step]);
+
+  useKioskLock({
+    enabled: true,
+    onBackAttempt: handleBackAttempt,
+    idleTimeoutMs: 90_000,
+    idleEnabled: step === 'menu' && !isSettingsOpen && !isSubmitting,
+    onIdleTimeout: handleStartNewOrder,
+  });
+
+  const handleStartOrderClick = useCallback(() => {
+    if (isDevicePaired) {
+      void enterFullscreen();
+    }
+    setStep('menu');
+  }, [isDevicePaired]);
+
   if (isLoading || !menuData) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50">
@@ -267,9 +310,10 @@ export function KioskPage() {
           language={language}
           orderType={orderType}
           isOffline={isOffline}
+          isLocked={isDevicePaired}
           onLanguageChange={setLanguage}
           onOrderTypeChange={setOrderType}
-          onStartOrder={() => setStep('menu')}
+          onStartOrder={handleStartOrderClick}
           onSwitchBranch={handleSwitchBranch}
           onLogoTap={handleLogoTap}
         />
