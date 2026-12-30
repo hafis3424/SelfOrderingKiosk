@@ -26,6 +26,7 @@ interface PortalMeta {
   allowedNextPrefix: string;
   placeholderEmail: string;
   helpNote: string;
+  allowForgotPassword: boolean;
   icon: typeof ShieldCheck;
   accentBg: string;
 }
@@ -40,8 +41,9 @@ const PORTAL_CONFIG: Record<LoginPortalKind, PortalMeta> = {
     allowedNextPrefix: '/platform',
     placeholderEmail: 'owner@yourplatform.com',
     helpNote: 'Restricted to Platform Owner accounts only.',
+    allowForgotPassword: true,
     icon: ShieldCheck,
-    accentBg: 'bg-slate-900',
+    accentBg: 'bg-rose-600',
   },
   brand: {
     requiredRole: 'super_admin',
@@ -52,6 +54,7 @@ const PORTAL_CONFIG: Record<LoginPortalKind, PortalMeta> = {
     allowedNextPrefix: '/brand-hq',
     placeholderEmail: 'manager@yourbrand.com',
     helpNote: 'Need access or forgot your password? Ask the Platform Owner to reset it in Settings (⋮).',
+    allowForgotPassword: false,
     icon: Building2,
     accentBg: 'bg-rose-600',
   },
@@ -64,8 +67,9 @@ const PORTAL_CONFIG: Record<LoginPortalKind, PortalMeta> = {
     allowedNextPrefix: '/branch-hq',
     placeholderEmail: 'outlet@yourbrand.com',
     helpNote: 'Need access or forgot your password? Ask your Brand HQ manager to reset it in Settings (⋮).',
+    allowForgotPassword: false,
     icon: Store,
-    accentBg: 'bg-emerald-600',
+    accentBg: 'bg-rose-600',
   },
 };
 
@@ -136,6 +140,7 @@ export function LoginPage({ portal = 'brand' }: LoginPageProps) {
 
   useEffect(() => {
     document.title = `${config.title} — Self-Ordering Kiosk SaaS`;
+    setMode('login');
     setError('');
     setInfo('');
     setMismatchSession(null);
@@ -359,17 +364,19 @@ export function LoginPage({ portal = 'brand' }: LoginPageProps) {
                 >
                   Password
                 </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('forgot');
-                    setError('');
-                    setInfo('');
-                  }}
-                  className="text-xs font-bold text-rose-600 hover:text-rose-700"
-                >
-                  Forgot password?
-                </button>
+                {config.allowForgotPassword && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('forgot');
+                      setError('');
+                      setInfo('');
+                    }}
+                    className="text-xs font-bold text-rose-600 hover:text-rose-700"
+                  >
+                    Forgot password?
+                  </button>
+                )}
               </div>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
