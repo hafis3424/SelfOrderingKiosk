@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Activity,
   Building2,
@@ -68,6 +68,7 @@ function getUptimeState(lastHeartbeat: string | null | undefined): {
 
 export function PlatformPage() {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const forceDemo = searchParams.get('demo') === 'true';
 
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -150,10 +151,11 @@ export function PlatformPage() {
     if (!snapshot || !newTenant.name.trim() || !newTenant.slug.trim()) return;
     try {
       if (snapshot.mode === 'supabase') {
-        await createTenantBrandRemote(newTenant);
-        showToast(`Created brand "${newTenant.name}"`);
+        const created = await createTenantBrandRemote(newTenant);
+        showToast(`Created brand "${newTenant.name}" — opening setup...`);
         setShowCreateModal(false);
-        await refresh();
+        navigate(`/admin?brandId=${created.id}`);
+        return;
       } else {
         setSnapshot((prev) =>
           prev
@@ -498,14 +500,27 @@ export function PlatformPage() {
                           {b.next_billing_date || '—'}
                         </td>
                         <td className="py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setEditingBrand(b)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-700"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                            Plan
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            <Link
+                              to={
+                                snapshot.mode === 'supabase'
+                                  ? `/admin?brandId=${b.id}`
+                                  : '/admin?demo=true'
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                            >
+                              <Store className="h-3.5 w-3.5" />
+                              Manage
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => setEditingBrand(b)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-700"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                              Plan
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );

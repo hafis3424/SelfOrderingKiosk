@@ -27,6 +27,7 @@ export interface AdminBranchRecord extends Branch {
 
 export interface AdminDataSnapshot {
   brand: Brand;
+  allBrands: Brand[];
   branches: AdminBranchRecord[];
   categories: Category[];
   menuItems: MenuItem[];
@@ -68,12 +69,22 @@ export async function getCurrentStaffProfile(): Promise<Profile | null> {
   return profile;
 }
 
-export async function loadAdminData(profile: Profile | null): Promise<AdminDataSnapshot> {
+export async function loadAdminData(
+  profile: Profile | null,
+  targetBrandId?: string | null
+): Promise<AdminDataSnapshot> {
   const localToday = useCartStore.getState().localOrders;
+  const isPlatformAdmin = profile?.role === 'platform_admin';
 
-  if (!profile || !profile.brand_id || !isSupabaseConfigured || !supabase) {
+  if (
+    !profile ||
+    (!isPlatformAdmin && !profile.brand_id) ||
+    !isSupabaseConfigured ||
+    !supabase
+  ) {
     return {
       brand: DEMO_BRAND,
+      allBrands: [DEMO_BRAND],
       branches: DEMO_BRANCHES.map((b) => ({
         ...b,
         upi_id: `demo-${b.slug}@upi`,
@@ -87,30 +98,59 @@ export async function loadAdminData(profile: Profile | null): Promise<AdminDataS
     };
   }
 
+  let allBrands: Brand[] = [];
+  let activeBrandId = profile.brand_id;
+
+  if (isPlatformAdmin) {
+    const { data: brandsList } = await supabase
+      .from('brands')
+      .select('*')
+      .order('created_at', { ascending: false });
+    allBrands = (brandsList ?? []) as Brand[];
+    if (targetBrandId && allBrands.some((b) => b.id === targetBrandId)) {
+      activeBrandId = targetBrandId;
+    } else if (allBrands.length > 0) {
+      activeBrandId = allBrands[0].id;
+    }
+  }
+
+  if (!activeBrandId) {
+    return {
+      brand: DEMO_BRAND,
+      allBrands,
+      branches: [],
+      categories: [],
+      menuItems: [],
+      branchStatuses: [],
+      todayOrders: [],
+      mode: 'supabase',
+    };
+  }
+
   const todayDate = new Date().toISOString().slice(0, 10);
 
   const [brandRes, branchesRes, catsRes, itemsRes, statusRes, ordersRes] = await Promise.all([
-    supabase.from('brands').select('*').eq('id', profile.brand_id).single(),
+    supabase.from('brands').select('*').eq('id', activeBrandId).single(),
     supabase
       .from('branches')
       .select('*')
-      .eq('brand_id', profile.brand_id)
+      .eq('brand_id', activeBrandId)
       .order('name', { ascending: true }),
     supabase
       .from('categories')
       .select('*')
-      .eq('brand_id', profile.brand_id)
+      .eq('brand_id', activeBrandId)
       .order('sort_order', { ascending: true }),
     supabase
       .from('menu_items')
       .select('*')
-      .eq('brand_id', profile.brand_id)
+      .eq('brand_id', activeBrandId)
       .order('created_at', { ascending: true }),
     supabase.from('branch_item_status').select('*'),
     supabase
       .from('orders')
       .select('*, order_items(*)')
-      .eq('brand_id', profile.brand_id)
+      .eq('brand_id', activeBrandId)
       .eq('token_date', todayDate)
       .order('created_at', { ascending: false }),
   ]);
@@ -134,8 +174,11 @@ export async function loadAdminData(profile: Profile | null): Promise<AdminDataS
     };
   });
 
+  const resolvedBrand = (brandRes.data as Brand) ?? DEMO_BRAND;
+
   return {
-    brand: (brandRes.data as Brand) ?? DEMO_BRAND,
+    brand: resolvedBrand,
+    allBrands: allBrands.length > 0 ? allBrands : [resolvedBrand],
     branches: (branchesRes.data ?? []) as AdminBranchRecord[],
     categories: (catsRes.data ?? []) as Category[],
     menuItems: (itemsRes.data ?? []).map((i) => ({

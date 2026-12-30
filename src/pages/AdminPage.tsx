@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BarChart3,
   Building2,
@@ -13,6 +13,7 @@ import {
   LogOut,
   MapPin,
   Plus,
+  ShieldCheck,
   Store,
   ToggleLeft,
   ToggleRight,
@@ -45,7 +46,9 @@ type AdminTab = 'analytics' | 'stock' | 'menu' | 'branches' | 'settings';
 
 export function AdminPage() {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const forceDemo = searchParams.get('demo') === 'true';
+  const requestedBrandId = searchParams.get('brandId');
 
   const [profile, setProfile] = useState<Profile | null>(null);
   const [authUser, setAuthUser] = useState<{ id: string; email: string } | null>(null);
@@ -77,15 +80,15 @@ export function AdminPage() {
         : await getCurrentAuthAndProfile();
       setProfile(lookup.profile);
       setAuthUser(lookup.authUser);
-      const snapshot = await loadAdminData(lookup.profile);
+      const snapshot = await loadAdminData(lookup.profile, requestedBrandId);
       setData(snapshot);
       setBrandDraft(snapshot.brand);
       if (
-        lookup.profile?.role === 'super_admin' &&
-        lookup.profile.brand_id &&
+        (lookup.profile?.role === 'super_admin' || lookup.profile?.role === 'platform_admin') &&
+        snapshot.brand?.id &&
         snapshot.mode === 'supabase'
       ) {
-        const staff = await loadBrandStaffProfiles(lookup.profile.brand_id);
+        const staff = await loadBrandStaffProfiles(snapshot.brand.id);
         setStaffProfiles(staff);
       } else {
         setStaffProfiles([]);
@@ -95,7 +98,9 @@ export function AdminPage() {
           lookup.profile?.role === 'branch_manager' && lookup.profile.branch_id
             ? lookup.profile.branch_id
             : snapshot.branches[0].id;
-        setSelectedBranchId((prev) => prev || defaultBranch);
+        setSelectedBranchId(defaultBranch);
+      } else {
+        setSelectedBranchId('');
       }
       if (lookup.profile?.role === 'branch_manager') {
         setTab('stock');
@@ -103,13 +108,14 @@ export function AdminPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [forceDemo]);
+  }, [forceDemo, requestedBrandId]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  const isSuperAdmin = !profile || profile.role === 'super_admin';
+  const isSuperAdmin =
+    !profile || profile.role === 'super_admin' || profile.role === 'platform_admin';
 
   // Analytics metrics
   const analytics = useMemo(() => {
@@ -480,6 +486,31 @@ export function AdminPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {profile?.role === 'platform_admin' && (
+              <>
+                {data.allBrands.length > 1 && (
+                  <select
+                    aria-label="Select brand to manage"
+                    value={data.brand.id}
+                    onChange={(e) => navigate(`/admin?brandId=${e.target.value}`)}
+                    className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-900 outline-none"
+                  >
+                    {data.allBrands.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <Link
+                  to="/platform"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white hover:bg-slate-800"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-rose-400" />
+                  Platform HQ
+                </Link>
+              </>
+            )}
             {data.branches[0] && (
               <>
                 <Link
