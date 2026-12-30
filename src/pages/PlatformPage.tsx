@@ -29,6 +29,7 @@ import {
   type CreateTenantInput,
   type PlatformSnapshot,
 } from '../services/platformService';
+import { createStaffAccount, generateStrongPassword } from '../services/staffService';
 import type {
   Brand,
   Profile,
@@ -81,6 +82,7 @@ export function PlatformPage() {
   // Create & Edit Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingBrand, setEditingBrand] = useState<Brand | null>(null);
+  const [ownerInitialPassword, setOwnerInitialPassword] = useState('');
   const [newTenant, setNewTenant] = useState<CreateTenantInput>({
     name: '',
     slug: '',
@@ -152,7 +154,25 @@ export function PlatformPage() {
     try {
       if (snapshot.mode === 'supabase') {
         const created = await createTenantBrandRemote(newTenant);
-        showToast(`Created brand "${newTenant.name}" — opening setup...`);
+        let accountNote = '';
+        if (newTenant.owner_contact_email.trim() && ownerInitialPassword.trim().length >= 8) {
+          try {
+            await createStaffAccount({
+              email: newTenant.owner_contact_email.trim(),
+              password: ownerInitialPassword.trim(),
+              full_name: `${newTenant.name.trim()} HQ`,
+              role: 'super_admin',
+              brand_id: created.id,
+            });
+            accountNote = ' + HQ login created!';
+          } catch (acctErr) {
+            accountNote = ` (Brand created; HQ login pending: ${
+              acctErr instanceof Error ? acctErr.message : 'deploy manage-staff-user'
+            })`;
+          }
+        }
+        showToast(`Created "${newTenant.name}"${accountNote}`);
+        setOwnerInitialPassword('');
         setShowCreateModal(false);
         navigate(`/admin?brandId=${created.id}`);
         return;
@@ -675,13 +695,35 @@ export function PlatformPage() {
             </div>
             <input
               type="email"
-              placeholder="Owner Email (for billing & follow-up)"
+              placeholder="Owner Email (for HQ login & billing)"
               value={newTenant.owner_contact_email}
               onChange={(e) =>
                 setNewTenant({ ...newTenant, owner_contact_email: e.target.value })
               }
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm outline-none focus:border-rose-500"
             />
+            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+              <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-slate-300">
+                  Initial HQ Login Password <span className="font-normal text-slate-500">(optional)</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOwnerInitialPassword(generateStrongPassword(12))}
+                  className="font-bold text-rose-400 hover:text-rose-300"
+                >
+                  Generate
+                </button>
+              </div>
+              <input
+                type="text"
+                minLength={8}
+                placeholder="Min 8 chars (auto-creates super_admin login)"
+                value={ownerInitialPassword}
+                onChange={(e) => setOwnerInitialPassword(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs outline-none focus:border-rose-500"
+              />
+            </div>
             <div className="grid grid-cols-3 gap-3">
               <select
                 value={newTenant.subscription_plan}

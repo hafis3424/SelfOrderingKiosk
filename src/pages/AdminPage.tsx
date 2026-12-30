@@ -9,6 +9,7 @@ import {
   Edit3,
   Home,
   ImagePlus,
+  KeyRound,
   Loader2,
   LogOut,
   MapPin,
@@ -18,6 +19,7 @@ import {
   ToggleLeft,
   ToggleRight,
   Trash2,
+  UserPlus,
   Users,
   UtensilsCrossed,
   X,
@@ -39,6 +41,12 @@ import {
   type AdminBranchRecord,
   type AdminDataSnapshot,
 } from '../services/adminService';
+import {
+  createStaffAccount,
+  deleteStaffAccount,
+  generateStrongPassword,
+  resetStaffPassword,
+} from '../services/staffService';
 import type { Brand, Category, MenuItem, Profile } from '../types/database';
 import { formatCurrency, generateUuid } from '../utils/format';
 
@@ -66,6 +74,19 @@ export function AdminPage() {
   const [editingCategory, setEditingCategory] = useState<Partial<Category> | null>(null);
   const [editingBranch, setEditingBranch] = useState<Partial<AdminBranchRecord> | null>(null);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+
+  // Staff account creation & password reset modals
+  const [showCreateStaffModal, setShowCreateStaffModal] = useState(false);
+  const [staffDraft, setStaffDraft] = useState({
+    full_name: '',
+    email: '',
+    password: '',
+    role: 'super_admin' as 'super_admin' | 'branch_manager',
+    branch_id: '',
+  });
+  const [resetTarget, setResetTarget] = useState<Profile | null>(null);
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [isSubmittingStaff, setIsSubmittingStaff] = useState(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -434,6 +455,68 @@ export function AdminPage() {
       showToast(`${label} copied`);
     } catch {
       showToast('Select and copy manually');
+    }
+  };
+
+  const handleCreateStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!data) return;
+    setIsSubmittingStaff(true);
+    try {
+      const created = await createStaffAccount({
+        email: staffDraft.email.trim(),
+        password: staffDraft.password,
+        full_name: staffDraft.full_name.trim(),
+        role: staffDraft.role,
+        brand_id: data.brand.id,
+        branch_id:
+          staffDraft.role === 'branch_manager'
+            ? staffDraft.branch_id || data.branches[0]?.id || null
+            : null,
+      });
+      setStaffProfiles((prev) => [...prev, created]);
+      setShowCreateStaffModal(false);
+      setStaffDraft({
+        full_name: '',
+        email: '',
+        password: '',
+        role: profile?.role === 'platform_admin' ? 'super_admin' : 'branch_manager',
+        branch_id: data.branches[0]?.id ?? '',
+      });
+      showToast(`Created login for ${created.email}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to create staff account');
+    } finally {
+      setIsSubmittingStaff(false);
+    }
+  };
+
+  const handleResetStaffPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget || resetNewPassword.length < 8) return;
+    setIsSubmittingStaff(true);
+    try {
+      await resetStaffPassword({ user_id: resetTarget.id, password: resetNewPassword });
+      showToast(`Password reset for ${resetTarget.email}`);
+      setResetTarget(null);
+      setResetNewPassword('');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to reset password');
+    } finally {
+      setIsSubmittingStaff(false);
+    }
+  };
+
+  const handleDeleteStaff = async (sp: Profile) => {
+    if (!window.confirm(`Remove staff account "${sp.email}"? They will lose login access.`)) {
+      return;
+    }
+    try {
+      await deleteStaffAccount(sp.id);
+      setStaffProfiles((prev) => prev.filter((item) => item.id !== sp.id));
+      showToast(`Removed ${sp.email}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to remove account');
     }
   };
 
@@ -1204,54 +1287,109 @@ export function AdminPage() {
 
             {/* Staff & Role Management */}
             <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="flex items-center gap-2">
-                <Users className="h-5 w-5 text-rose-600" />
-                <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    Staff Accounts & Roles
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Assign <code>super_admin</code> (HQ) or <code>branch_manager</code> (single
-                    outlet).
-                  </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Users className="h-5 w-5 text-rose-600" />
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900">
+                      Staff Accounts & Roles
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Create logins, reset passwords, or remove access.
+                    </p>
+                  </div>
                 </div>
+                {data.mode === 'supabase' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStaffDraft({
+                        full_name: '',
+                        email: '',
+                        password: generateStrongPassword(12),
+                        role:
+                          profile?.role === 'platform_admin' ? 'super_admin' : 'branch_manager',
+                        branch_id: data.branches[0]?.id ?? '',
+                      });
+                      setShowCreateStaffModal(true);
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 text-xs font-extrabold text-white hover:bg-rose-700"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    Create Login
+                  </button>
+                )}
               </div>
 
               {staffProfiles.length > 0 ? (
                 <ul className="space-y-2">
                   {staffProfiles.map((sp) => {
                     const branchName = data.branches.find((b) => b.id === sp.branch_id)?.name;
+                    const canManageTarget =
+                      profile?.role === 'platform_admin' ||
+                      (profile?.role === 'super_admin' && sp.role === 'branch_manager');
                     return (
                       <li
                         key={sp.id}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs"
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="truncate font-bold text-slate-900">
                             {sp.full_name || sp.email}
                           </div>
                           <div className="truncate text-slate-500">{sp.email}</div>
                         </div>
-                        <span className="shrink-0 rounded-md bg-white px-2 py-1 font-bold text-rose-700 ring-1 ring-rose-200">
-                          {sp.role === 'super_admin'
-                            ? 'super_admin'
-                            : `manager • ${branchName ?? 'branch'}`}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="shrink-0 rounded-md bg-white px-2 py-1 font-bold text-rose-700 ring-1 ring-rose-200">
+                            {sp.role === 'super_admin'
+                              ? 'super_admin'
+                              : `manager • ${branchName ?? 'branch'}`}
+                          </span>
+                          {canManageTarget && data.mode === 'supabase' && (
+                            <>
+                              <button
+                                type="button"
+                                title="Reset password"
+                                aria-label={`Reset password for ${sp.email}`}
+                                onClick={() => {
+                                  setResetTarget(sp);
+                                  setResetNewPassword(generateStrongPassword(12));
+                                }}
+                                className="rounded-lg bg-white p-1.5 text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                              >
+                                <KeyRound className="h-3.5 w-3.5" />
+                              </button>
+                              {sp.id !== authUser?.id && (
+                                <button
+                                  type="button"
+                                  title="Remove user"
+                                  aria-label={`Remove ${sp.email}`}
+                                  onClick={() => void handleDeleteStaff(sp)}
+                                  className="rounded-lg bg-white p-1.5 text-slate-500 ring-1 ring-slate-200 hover:bg-rose-50 hover:text-rose-700"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </li>
                     );
                   })}
                 </ul>
               ) : (
                 <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
-                  No staff profiles loaded yet. Create users in Supabase{' '}
-                  <strong>Authentication → Users</strong>, then link their role using the SQL
-                  template below.
+                  No staff logins yet for {data.brand.name}. Click <strong>Create Login</strong>{' '}
+                  above to add their HQ (<code>super_admin</code>) or outlet (
+                  <code>branch_manager</code>) account.
                 </p>
               )}
 
-              <div className="rounded-xl bg-slate-900 p-3.5 text-[11px] text-slate-100">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <span className="font-bold text-amber-300">Add Staff SQL Template</span>
+              <details className="rounded-xl bg-slate-900 p-3 text-[11px] text-slate-100">
+                <summary className="cursor-pointer font-bold text-amber-300">
+                  Optional Manual SQL Template (if Edge Function is not deployed yet)
+                </summary>
+                <div className="mt-2 flex items-center justify-end">
                   <button
                     type="button"
                     onClick={() =>
@@ -1263,16 +1401,15 @@ export function AdminPage() {
                     className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 font-bold hover:bg-white/20"
                   >
                     <Copy className="h-3 w-3" />
-                    Copy
+                    Copy SQL
                   </button>
                 </div>
-                <pre className="overflow-x-auto font-mono leading-relaxed text-slate-300">
-{`-- Change 'branch_manager' to 'super_admin' (and branch_id to null) for HQ
-insert into public.profiles (id, email, full_name, role, brand_id, branch_id)
-values ('USER_UUID', 'manager@example.com', 'Name', 'branch_manager',
-        '${data.brand.id}', '${data.branches[0]?.id ?? 'BRANCH_UUID'}');`}
+                <pre className="mt-1.5 overflow-x-auto font-mono leading-relaxed text-slate-300">
+{`insert into public.profiles (id, email, full_name, role, brand_id, branch_id)
+values ('USER_UUID', 'owner@example.com', 'Name', 'super_admin',
+        '${data.brand.id}', null);`}
                 </pre>
-              </div>
+              </details>
             </section>
           </div>
         )}
@@ -1562,6 +1699,144 @@ values ('USER_UUID', 'manager@example.com', 'Name', 'branch_manager',
               className="min-h-[48px] w-full rounded-xl bg-rose-600 text-sm font-extrabold text-white hover:bg-rose-700"
             >
               Save Branch
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Create Staff Login Modal */}
+      {showCreateStaffModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={(e) => void handleCreateStaff(e)}
+            className="w-full max-w-md space-y-3.5 rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">Create Staff Login</h3>
+              <button type="button" onClick={() => setShowCreateStaffModal(false)}>
+                <X className="h-5 w-5 text-slate-500" />
+              </button>
+            </div>
+            <input
+              required
+              placeholder="Full Name (e.g., ABC Owner)"
+              value={staffDraft.full_name}
+              onChange={(e) => setStaffDraft({ ...staffDraft, full_name: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-rose-500"
+            />
+            <input
+              required
+              type="email"
+              placeholder="Email Address"
+              value={staffDraft.email}
+              onChange={(e) => setStaffDraft({ ...staffDraft, email: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-rose-500"
+            />
+            <div>
+              <div className="mb-1 flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-500">Initial Password (min 8 chars)</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStaffDraft({ ...staffDraft, password: generateStrongPassword(12) })
+                  }
+                  className="font-bold text-rose-600 hover:text-rose-700"
+                >
+                  Generate
+                </button>
+              </div>
+              <input
+                required
+                minLength={8}
+                type="text"
+                value={staffDraft.password}
+                onChange={(e) => setStaffDraft({ ...staffDraft, password: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm outline-none focus:border-rose-500"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <select
+                value={staffDraft.role}
+                onChange={(e) =>
+                  setStaffDraft({
+                    ...staffDraft,
+                    role: e.target.value as 'super_admin' | 'branch_manager',
+                  })
+                }
+                className="rounded-xl border border-slate-300 px-3 py-2.5 text-xs font-bold outline-none"
+              >
+                {profile?.role === 'platform_admin' && (
+                  <option value="super_admin">Brand HQ (super_admin)</option>
+                )}
+                <option value="branch_manager">Branch Manager</option>
+              </select>
+              {staffDraft.role === 'branch_manager' && (
+                <select
+                  value={staffDraft.branch_id}
+                  onChange={(e) => setStaffDraft({ ...staffDraft, branch_id: e.target.value })}
+                  className="rounded-xl border border-slate-300 px-3 py-2.5 text-xs font-bold outline-none"
+                >
+                  {data.branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <button
+              type="submit"
+              disabled={isSubmittingStaff}
+              className="min-h-[48px] w-full rounded-xl bg-rose-600 text-sm font-extrabold text-white hover:bg-rose-700 disabled:opacity-50"
+            >
+              {isSubmittingStaff ? 'Creating...' : 'Create Login Account'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Reset Password Modal */}
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={(e) => void handleResetStaffPassword(e)}
+            className="w-full max-w-sm space-y-3.5 rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">Reset Password</h3>
+              <button type="button" onClick={() => setResetTarget(null)}>
+                <X className="h-5 w-5 text-slate-500" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500">
+              Setting a new password for <strong>{resetTarget.email}</strong>.
+            </p>
+            <div>
+              <div className="mb-1 flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-500">New Password</span>
+                <button
+                  type="button"
+                  onClick={() => setResetNewPassword(generateStrongPassword(12))}
+                  className="font-bold text-rose-600 hover:text-rose-700"
+                >
+                  Generate
+                </button>
+              </div>
+              <input
+                required
+                minLength={8}
+                type="text"
+                value={resetNewPassword}
+                onChange={(e) => setResetNewPassword(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm outline-none focus:border-rose-500"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={isSubmittingStaff}
+              className="min-h-[48px] w-full rounded-xl bg-slate-900 text-sm font-extrabold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              {isSubmittingStaff ? 'Updating...' : 'Save New Password'}
             </button>
           </form>
         </div>
